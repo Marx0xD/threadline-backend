@@ -1,5 +1,5 @@
 from .schemas import ThreadlineEvent
-class deduplicater:
+class Deduplicator:
     @staticmethod
     def deduplicate_events(events:list[ThreadlineEvent]) -> list[ThreadlineEvent]:
         seen_event = set()
