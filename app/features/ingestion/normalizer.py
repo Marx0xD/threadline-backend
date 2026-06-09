@@ -69,6 +69,39 @@ class Normalizer:
             for classified_event in classified_events
         ]
 
+ 
+    @staticmethod
+    def _extract_database_fields(database_info: ClassifiedEvent) ->dict[str, Any]:
+        event = database_info.event
+        database_events= event.database if event.database else None
+        if database_events is None:
+            return {
+            "db_system": None,
+            "db_driver": None,
+            "db_query_count": None,
+            "db_failed_query_count": None,
+            "db_total_duration_ms": None,
+            "db_slow_query_count": None,
+            "db_unique_fingerprint_count": None,
+            "db_repeated_fingerprint_count": None,
+        }
+        summary = database_events.summary if database_events.summary else None
+        query = database_events.query if database_events.query else None
+        return {
+        "db_system": database_events.system or (query.system if query else None),
+        "db_driver": database_events.driver or (query.driver if query else None),
+        "db_query_count": summary.query_count if summary else None,
+        "db_failed_query_count": summary.failed_query_count if summary else None,
+        "db_total_duration_ms": summary.total_duration_ms if summary else None,
+        "db_slow_query_count": summary.slow_query_count if summary else None,
+        "db_unique_fingerprint_count": (
+            summary.unique_fingerprint_count if summary else None
+        ),
+        "db_repeated_fingerprint_count": (
+            summary.repeated_fingerprint_count if summary else None
+        ),
+    }
+        
     @staticmethod
     def _normalize_event(classified_event: ClassifiedEvent) -> NormalizedEvent:
         event = classified_event.event
@@ -124,6 +157,8 @@ class Normalizer:
             db_query.duration_ms if db_query else None,
             db_summary.total_duration_ms if db_summary else None,
         )
+        
+        extracted_db_fields = Normalizer._extract_database_fields(classified_event)
 
         return NormalizedEvent(
             original=classified_event,
@@ -159,18 +194,15 @@ class Normalizer:
 
             duration_ms=duration_ms,
 
-            db_system=event.database.system if event.database else None,
-            db_driver=event.database.driver if event.database else None,
-            db_query_count=db_summary.query_count if db_summary else None,
-            db_failed_query_count=db_summary.failed_query_count if db_summary else None,
-            db_total_duration_ms=db_summary.total_duration_ms if db_summary else None,
-            db_slow_query_count=db_summary.slow_query_count if db_summary else None,
-            db_unique_fingerprint_count=(
-                db_summary.unique_fingerprint_count if db_summary else None
-            ),
-            db_repeated_fingerprint_count=(
-                db_summary.repeated_fingerprint_count if db_summary else None
-            ),
+            db_system=extracted_db_fields["db_system"],
+            db_driver=extracted_db_fields["db_driver"],
+            db_query_count=extracted_db_fields["db_query_count"],
+            db_failed_query_count=extracted_db_fields["db_failed_query_count"],
+            db_total_duration_ms=extracted_db_fields["db_total_duration_ms"],
+            db_slow_query_count=extracted_db_fields["db_slow_query_count"],
+            db_unique_fingerprint_count=extracted_db_fields["db_unique_fingerprint_count"],
+            db_repeated_fingerprint_count=extracted_db_fields["db_repeated_fingerprint_count"],
+                        
 
             has_error=classified_event.has_error,
             is_terminal=classified_event.is_terminal,

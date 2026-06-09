@@ -47,6 +47,8 @@ class IngestionService:
             sdk_name=payload.sdk_name,
             sdk_version=payload.sdk_version,
         )
+        
+        print(f"Extracted {extracted_events} event(s) from {received_count} received event(s).")
 
         try:
             async with db.begin():
@@ -89,5 +91,6 @@ class IngestionService:
                 f"Stored {stored_count} event(s). "
                 f"Skipped {duplicate_count} duplicate event(s)."
             ),
+            
             errors=[],
         )
