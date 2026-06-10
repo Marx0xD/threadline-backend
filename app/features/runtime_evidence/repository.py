@@ -1,5 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy import select
+from sqlalchemy import select,func
 from app.features.ingestion.models import RawRuntimeEvent
 from sqlalchemy.exc import SQLAlchemyError
 class RuntimeEvidenceRepository:
@@ -35,4 +35,31 @@ class RuntimeEvidenceRepository:
         results  = await db.execute(query)
         events = list(results.scalars().all())
         return events
+    @staticmethod
+    async def get_recent_flows(
+        db: AsyncSession,
+        limit: int = 50,
+    ):
+        stmt = (
+            select(
+                RawRuntimeEvent.flow_id.label("flow_id"),
+                RawRuntimeEvent.service_name.label("service_name"),
+                RawRuntimeEvent.environment.label("environment"),
+                func.min(RawRuntimeEvent.event_timestamp).label("started_at"),
+                func.max(RawRuntimeEvent.event_timestamp).label("last_event_at"),
+                func.count(RawRuntimeEvent.id).label("event_count"),
+                func.bool_or(RawRuntimeEvent.has_error).label("has_error"),
+                func.bool_or(RawRuntimeEvent.is_terminal).label("is_terminal"),
+            )
+            .where(RawRuntimeEvent.flow_id.is_not(None))
+            .group_by(
+                RawRuntimeEvent.flow_id,
+                RawRuntimeEvent.service_name,
+                RawRuntimeEvent.environment,
+            )
+            .order_by(func.max(RawRuntimeEvent.event_timestamp).desc())
+            .limit(limit)
+        )
 
+        result = await db.execute(stmt)
+        return result.mappings().all()
