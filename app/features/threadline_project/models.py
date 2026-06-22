@@ -1,40 +1,49 @@
-from datetime import datetime,timezone
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import DateTime, ForeignKey, Index, String, text
+from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.database.base import Base
-from sqlalchemy.orm import Mapped, mapped_column
-import uuid
-from sqlalchemy import (
-    ForeignKey,
-    String,
-    DateTime
-)
-from sqlalchemy.dialects.postgresql import UUID
+
 
 def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
+
 class ThreadlineProject(Base):
     __tablename__ = "threadline_project"
+
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
-        default= uuid.uuid4,
+        default=uuid.uuid4,
         primary_key=True,
-        index=True
     )
-    project_name: Mapped[str] =  mapped_column(String,nullable=False)
-    project_id: Mapped[str] = mapped_column(String,nullable=False,unique=True)
+
+    project_name: Mapped[str] = mapped_column(
+        String(150),
+        nullable=False,
+    )
+
+    project_id: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+        unique=True,
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utc_now,
-        nullable= False,
+        nullable=False,
     )
+
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utc_now,
-        nullable= False,
-        onupdate=utc_now
+        nullable=False,
+        onupdate=utc_now,
     )
-
 
 
 class ThreadlineIngestionKey(Base):
@@ -54,7 +63,7 @@ class ThreadlineIngestionKey(Base):
     )
 
     key_name: Mapped[str] = mapped_column(
-        String,
+        String(150),
         nullable=False,
         default="Default ingestion key",
     )
@@ -66,10 +75,8 @@ class ThreadlineIngestionKey(Base):
     )
 
     key_hash: Mapped[str] = mapped_column(
-        String(255),
+        String(64),
         nullable=False,
-        unique=True,
-        index=True,
     )
 
     created_at: Mapped[datetime] = mapped_column(
@@ -93,4 +100,18 @@ class ThreadlineIngestionKey(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True,
+    )
+
+    __table_args__ = (
+        Index(
+            "uq_threadline_ingestion_key_key_hash",
+            "key_hash",
+            unique=True,
+        ),
+        Index(
+            "uq_threadline_ingestion_key_active_project",
+            "project_id_fk",
+            unique=True,
+            postgresql_where=text("revoked_at IS NULL"),
+        ),
     )
