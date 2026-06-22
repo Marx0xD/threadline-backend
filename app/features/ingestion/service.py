@@ -11,10 +11,13 @@ from app.features.ingestion.validators import validate_event_batch
 
 
 class IngestionService:
-    @staticmethod
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+        self.repository = IngestionRepository(db)
+
     async def ingest_batch(
+        self,
         payload: EventBatchRequest,
-        db: AsyncSession,
     ) -> SidecarAckResponse:
         received_count = len(payload.events)
 
@@ -47,18 +50,20 @@ class IngestionService:
             sdk_name=payload.sdk_name,
             sdk_version=payload.sdk_version,
         )
-        
-        print(f"Extracted {extracted_events} event(s) from {received_count} received event(s).")
+
+        print(
+            f"Extracted {extracted_events} event(s) "
+            f"from {received_count} received event(s)."
+        )
 
         try:
-            async with db.begin():
-                await IngestionRepository.save_events(
-                    db=db,
+            async with self.db.begin():
+                await self.repository.save_events(
                     extracted_events=extracted_events,
                 )
 
         except IntegrityError as exc:
-            await db.rollback()
+            await self.db.rollback()
 
             return SidecarAckResponse(
                 accepted=False,
@@ -69,7 +74,7 @@ class IngestionService:
             )
 
         except Exception as exc:
-            await db.rollback()
+            await self.db.rollback()
 
             return SidecarAckResponse(
                 accepted=False,
@@ -91,6 +96,5 @@ class IngestionService:
                 f"Stored {stored_count} event(s). "
                 f"Skipped {duplicate_count} duplicate event(s)."
             ),
-            
             errors=[],
         )

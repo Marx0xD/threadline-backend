@@ -8,6 +8,7 @@ class Settings(BaseSettings):
     environment: str = "local"
 
     database_url: str
+    threadline_ingestion_key_secret: str
 
     model_config = SettingsConfigDict(
         env_file=".env",

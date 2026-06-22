@@ -1,19 +1,27 @@
-
-
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.ingestion.extractor import ExtractedRuntimeEvent
 from app.features.ingestion.models import RawRuntimeEvent
+
+
 class IngestionRepository:
-    @staticmethod
-    async def save_events(db: AsyncSession,extracted_events:list[ExtractedRuntimeEvent]):
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def save_events(
+        self,
+        extracted_events: list[ExtractedRuntimeEvent],
+    ) -> list[RawRuntimeEvent]:
         rows: list[RawRuntimeEvent] = []
         for extracted_event in extracted_events:
             row = IngestionRepository._to_raw_runtime_event_row(extracted_event)
             rows.append(row)
-        db.add_all(rows)
-        await db.flush()
+
+        self.db.add_all(rows)
+        await self.db.flush()
+
         return rows
+
     @staticmethod
     def _to_raw_runtime_event_row(
         extracted_event: ExtractedRuntimeEvent,
