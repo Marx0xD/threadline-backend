@@ -1,6 +1,9 @@
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.features.threadline_project.models import ThreadlineProject
+from app.features.threadline_project.models import (
+    ThreadlineIngestionKey,
+    ThreadlineProject,
+)
 from app.features.threadline_project.repository import ThreadlineProjectRepository
 from app.features.threadline_project.schema import (
     ProjectCreateRequest,
@@ -89,3 +92,16 @@ class ThreadlineProjectService:
                 ingestion_key=raw_ingestion_key,
                 key_prefix=prefix,
             )
+
+    async def resolve_ingestion_key(
+        self, raw_ingestion_key: str
+    ) -> ThreadlineIngestionKey | None:
+        if not raw_ingestion_key:
+            return None
+
+        prefix = raw_ingestion_key[:16]
+        key_hash = generate_hash_ingestion_key(raw_ingestion_key)
+
+        return await self.repository.resolve_ingestion_key_project(
+            key_hash=key_hash, prefix=prefix
+        )

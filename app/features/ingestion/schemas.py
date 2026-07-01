@@ -184,6 +184,7 @@ class ThreadlineEvent(BackendModel):
 class EventBatchRequest(BackendModel):
     sdk_name: str = "threadline-python-sdk"
     sdk_version: str = "0.1.0"
+    project_key: str = ""
     events: list[ThreadlineEvent] = Field(default_factory=list)
 
 
