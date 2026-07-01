@@ -32,6 +32,9 @@ class FakeThreadlineProjectRepository:
         self.updated_project = None
         self.update_name = None
         self.updated_project_id = None
+        self.resolved_key_hash = None
+        self.resolved_prefix = None
+        self.resolved_ingestion_key = None
 
     async def create_project(self, project_data):
         self.created_project_data = project_data
@@ -80,6 +83,11 @@ class FakeThreadlineProjectRepository:
         self.updated_project_id = project_id
         self.updated_project = {"project_id": project_id, "project_name": name}
         return self.updated_project
+
+    async def resolve_ingestion_key_project(self, key_hash: str, prefix: str):
+        self.resolved_key_hash = key_hash
+        self.resolved_prefix = prefix
+        return self.resolved_ingestion_key
 
 
 @pytest.mark.asyncio
@@ -266,3 +274,28 @@ async def test_update_project_returns_updated_project_from_repository():
     print(updated_project)
     assert fake_repository.update_name == updated_project["project_name"]
     assert fake_repository.updated_project_id == "project_123"
+
+
+@pytest.mark.asyncio
+async def test_resolve_ingestion_key_returns_ingestion_key_meta(monkeypatch):
+    fake_db = FakeDb()
+    fake_repository = FakeThreadlineProjectRepository()
+    key_meta = SimpleNamespace(id=uuid4(), project_id_fk=uuid4())
+    fake_repository.resolved_ingestion_key = key_meta
+    raw_key = "tl_live_fixed_test_key_abcdefghijklmnopqrstuvwxyz123456"
+    fixed_hash = "fixed_hash_value"
+
+    monkeypatch.setattr(
+        service_module,
+        "generate_hash_ingestion_key",
+        lambda value: fixed_hash,
+    )
+
+    service = ThreadlineProjectService(fake_db)
+    service.repository = fake_repository
+
+    result = await service.resolve_ingestion_key(raw_key)
+
+    assert fake_repository.resolved_prefix == raw_key[:16]
+    assert fake_repository.resolved_key_hash == fixed_hash
+    assert result == key_meta
