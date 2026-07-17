@@ -1,1 +1,188 @@
+import uuid
+from datetime import datetime
+from typing import Any
 
+from sqlalchemy import (
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    UniqueConstraint,
+    false,
+    func,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB, UUID
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.database.base import Base
+
+
+class ReconstructedFlowCase(Base):
+    __tablename__ = "reconstructed_flow_case"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        primary_key=True,
+        default=uuid.uuid4,
+    )
+
+    project_id: Mapped[str] = mapped_column(
+        String(64),
+        ForeignKey("threadline_project.project_id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    flow_id: Mapped[str] = mapped_column(
+        String(128),
+        nullable=False,
+    )
+
+    service_name: Mapped[str | None] = mapped_column(
+        String(150),
+        nullable=True,
+    )
+
+    environment: Mapped[str | None] = mapped_column(
+        String(80),
+        nullable=True,
+    )
+
+    terminal_state: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+    )
+
+    started_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    completed_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+
+    duration_ms: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    http_method: Mapped[str | None] = mapped_column(
+        String(16),
+        nullable=True,
+    )
+
+    http_route: Mapped[str | None] = mapped_column(
+        String(500),
+        nullable=True,
+    )
+
+    http_status_code: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    has_error: Mapped[bool] = mapped_column(
+        Boolean,
+        nullable=False,
+        server_default=false(),
+    )
+
+    error_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default="0",
+    )
+
+    db_query_count: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    db_duration_ms: Mapped[int | None] = mapped_column(
+        Integer,
+        nullable=True,
+    )
+
+    reconstruction_version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        server_default="1",
+    )
+
+    evidence_event_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+    )
+
+    evidence_hash: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+    )
+
+    case_file: Mapped[dict[str, Any]] = mapped_column(
+        JSONB,
+        nullable=False,
+    )
+
+    # Do not name the Python attribute `metadata`.
+    # SQLAlchemy declarative models already reserve that name.
+    # The actual database column is still named "metadata".
+    case_metadata: Mapped[dict[str, Any]] = mapped_column(
+        "metadata",
+        JSONB,
+        nullable=False,
+        server_default=text("'{}'::jsonb"),
+    )
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "project_id",
+            "flow_id",
+            name="uq_reconstructed_flow_case_project_flow",
+        ),
+        CheckConstraint(
+            "terminal_state IN ('completed', 'failed', 'incomplete', 'unknown')",
+            name="ck_reconstructed_flow_case_terminal_state",
+        ),
+        Index(
+            "ix_reconstructed_flow_case_project_id",
+            "project_id",
+        ),
+        Index(
+            "ix_reconstructed_flow_case_flow_id",
+            "flow_id",
+        ),
+        Index(
+            "ix_reconstructed_flow_case_project_terminal_state",
+            "project_id",
+            "terminal_state",
+        ),
+        Index(
+            "ix_reconstructed_flow_case_project_has_error",
+            "project_id",
+            "has_error",
+        ),
+        Index(
+            "ix_reconstructed_flow_case_project_created_at",
+            "project_id",
+            "created_at",
+        ),
+    )
