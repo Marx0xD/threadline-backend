@@ -1,3 +1,4 @@
+import json
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -163,7 +164,7 @@ def test_build_operations_returns_root_with_child_operation() -> None:
             "event_ids": ["event-child"],
             "event_kinds": ["operation.event"],
             "event_count": 1,
-            "started_at": BASE_TIMESTAMP,
+            "started_at": BASE_TIMESTAMP.isoformat(),
             "completed_at": BASE_TIMESTAMP,
             "status": "ok",
             "has_error": False,
@@ -266,3 +267,55 @@ def test_build_operations_returns_orphaned_child_operations_as_roots() -> None:
     assert len(operations) == 1
     assert operations[0]["operation_id"] == "child"
     assert operations[0]["parent_operation_id"] == "missing-parent"
+
+
+def test_build_case_values_serializes_case_file_datetimes_to_iso_strings() -> None:
+    builder = FlowCaseBuilder()
+    started_event = _runtime_event(
+        event_id="event-started",
+        operation_id="operation-1",
+        event_kind="http.request.started",
+    )
+    started_event.event_family = "http"
+    started_event.event_phase = "started"
+    started_event.http_method = "POST"
+    started_event.route = "/orders"
+
+    completed_timestamp = BASE_TIMESTAMP + timedelta(milliseconds=125)
+    completed_event = _runtime_event(
+        event_id="event-completed",
+        operation_id="operation-1",
+        event_timestamp=completed_timestamp,
+        event_kind="http.request.completed",
+        status="completed",
+    )
+    completed_event.event_family = "http"
+    completed_event.event_phase = "completed"
+    completed_event.is_terminal = True
+    completed_event.duration_ms = 125.0
+    completed_event.http_method = "POST"
+    completed_event.route = "/orders"
+    completed_event.http_status_code = 200
+
+    case_values = builder.build_case_values(
+        project_id="project_123",
+        flow_id="flow_123",
+        events=[started_event, completed_event],
+    )
+
+    assert case_values["started_at"] == BASE_TIMESTAMP
+    assert case_values["completed_at"] == completed_timestamp
+
+    case_file = case_values["case_file"]
+    assert case_file["request"]["started_at"] == BASE_TIMESTAMP.isoformat()
+    assert case_file["request"]["completed_at"] == completed_timestamp.isoformat()
+    assert case_file["timeline"][0]["timestamp"] == BASE_TIMESTAMP.isoformat()
+    assert (
+        case_file["operations"][0]["completed_at"]
+        == completed_timestamp.isoformat()
+    )
+    assert (
+        case_file["evidence"]["last_event_timestamp"]
+        == completed_timestamp.isoformat()
+    )
+    json.dumps(case_file)

@@ -13,6 +13,18 @@ class FlowReconstructionService:
         self.db = db
         self.repository = ReconstructedFlowCaseRepository(db)
 
+    async def _start_write_transaction(self) -> None:
+        """End an autobegun read transaction before opening a write transaction.
+
+        Reconstruction reads runtime evidence and then persists a case using the
+        same request-scoped session. SQLAlchemy automatically begins a
+        transaction for that read, so opening ``session.begin()`` immediately
+        afterwards raises ``InvalidRequestError``. Committing a read-only
+        transaction is safe and keeps the write transaction boundary explicit.
+        """
+        if self.db.in_transaction():
+            await self.db.commit()
+
     async def persist_case(
         self,
         *,
@@ -37,6 +49,7 @@ class FlowReconstructionService:
         case_file: dict[str, Any],
         case_metadata: dict[str, Any] | None = None,
     ) -> ReconstructedFlowCase:
+        await self._start_write_transaction()
         async with self.db.begin():
             return await self.repository.persist_case(
                 project_id=project_id,
@@ -109,6 +122,7 @@ class FlowReconstructionService:
         case_id: uuid.UUID,
         updates: dict[str, Any],
     ) -> ReconstructedFlowCase | None:
+        await self._start_write_transaction()
         async with self.db.begin():
             return await self.repository.update_case(
                 case_id=case_id,
@@ -122,6 +136,7 @@ class FlowReconstructionService:
         flow_id: str,
         values: dict[str, Any],
     ) -> ReconstructedFlowCase:
+        await self._start_write_transaction()
         async with self.db.begin():
             return await self.repository.upsert_case(
                 project_id=project_id,
@@ -135,6 +150,7 @@ class FlowReconstructionService:
         project_id: str,
         flow_id: str,
     ) -> bool:
+        await self._start_write_transaction()
         async with self.db.begin():
             return await self.repository.delete_case(
                 project_id=project_id,

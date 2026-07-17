@@ -29,6 +29,14 @@ class FakeDb:
         self.begin_called = 0
         self.commit_called = 0
         self.rollback_called = 0
+        self.transaction_active = False
+
+    def in_transaction(self) -> bool:
+        return self.transaction_active
+
+    async def commit(self) -> None:
+        self.commit_called += 1
+        self.transaction_active = False
 
     def begin(self) -> FakeTransaction:
         return FakeTransaction(self)
@@ -254,6 +262,25 @@ async def test_upsert_case_delegates_to_repo_inside_transaction():
 
     assert db.begin_called == 1
     assert db.commit_called == 1
+    assert db.rollback_called == 0
+
+
+@pytest.mark.asyncio
+async def test_upsert_case_commits_an_autobegun_read_transaction_before_writing():
+    service, fake_repo, db = make_service()
+    db.transaction_active = True
+    values = make_case_values()
+
+    result = await service.upsert_case(
+        project_id="project_123",
+        flow_id="flow_123",
+        values=values,
+    )
+
+    assert result.flow_id == "flow_123"
+    assert fake_repo.upsert_case_calls[0]["values"] == values
+    assert db.begin_called == 1
+    assert db.commit_called == 2
     assert db.rollback_called == 0
 
 

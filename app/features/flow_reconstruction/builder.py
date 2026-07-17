@@ -1,5 +1,6 @@
 import hashlib
 import json
+from datetime import date, datetime
 from typing import Any
 
 from app.features.ingestion.models import RawRuntimeEvent
@@ -40,15 +41,31 @@ class FlowCaseBuilder:
             "error_count": len(errors),
             "db_query_count": db["query_count"],
             "db_duration_ms": db["duration_ms"],
-            "reconstruction_version": "1",
+            "reconstruction_version": 1,
             "evidence_event_count": evidence["event_count"],
             "evidence_hash": evidence["evidence_hash"],
-            "case_file": case_file,
+            "case_file": self._serialize_case_file(case_file),
             "case_metadata": {
                 "builder": "FlowCaseBuilder",
-                "reconstruction_version": "1",
+                "reconstruction_version": 1,
             },
         }
+
+    def _serialize_case_file(self, case_file: dict[str, Any]) -> dict[str, Any]:
+        """Convert nested values to JSON-compatible types for JSONB storage."""
+        return json.loads(
+            json.dumps(
+                case_file,
+                default=self._serialize_case_file_value,
+            )
+        )
+
+    def _serialize_case_file_value(self, value: Any) -> str:
+        if isinstance(value, (date, datetime)):
+            return value.isoformat()
+        raise TypeError(
+            f"Object of type {type(value).__name__} is not JSON serializable"
+        )
 
     def _build_case_file(
         self,
@@ -233,7 +250,7 @@ class FlowCaseBuilder:
                 "event_ids": event_ids,
                 "event_kinds": event_kinds,
                 "event_count": len(operation_events),
-                "started_at": first_event.event_timestamp,
+                "started_at": first_event.event_timestamp.isoformat(),
                 "completed_at": last_event.event_timestamp,
                 "status": last_event.status,
                 "has_error": error_count > 0,
