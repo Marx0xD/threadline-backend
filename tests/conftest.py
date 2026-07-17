@@ -10,6 +10,13 @@ from sqlalchemy.pool import NullPool
 
 from app.database.base import Base
 from app.database.model_registry import import_all_models
+from app.features.flow_reconstruction.models import ReconstructedFlowCase  # noqa: F401
+from app.features.ingestion.models import RawRuntimeEvent  # noqa: F401
+
+from app.features.threadline_project.models import (  # noqa: F401
+    ThreadlineIngestionKey,
+    ThreadlineProject,
+)
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
 load_dotenv(ROOT_DIR / ".env.test", override=True)

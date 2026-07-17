@@ -1,3 +1,5 @@
+import uuid
+
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.ingestion.extractor import ExtractedRuntimeEvent
@@ -11,10 +13,16 @@ class IngestionRepository:
     async def save_events(
         self,
         extracted_events: list[ExtractedRuntimeEvent],
+        project_id: uuid.UUID,
+        ingestion_key_id: uuid.UUID | None,
     ) -> list[RawRuntimeEvent]:
         rows: list[RawRuntimeEvent] = []
         for extracted_event in extracted_events:
-            row = IngestionRepository._to_raw_runtime_event_row(extracted_event)
+            row = IngestionRepository._to_raw_runtime_event_row(
+                extracted_event=extracted_event,
+                project_id=project_id,
+                ingestion_key_id=ingestion_key_id,
+            )
             rows.append(row)
 
         self.db.add_all(rows)
@@ -25,8 +33,13 @@ class IngestionRepository:
     @staticmethod
     def _to_raw_runtime_event_row(
         extracted_event: ExtractedRuntimeEvent,
+        project_id: uuid.UUID,
+        ingestion_key_id: uuid.UUID | None,
     ) -> RawRuntimeEvent:
         return RawRuntimeEvent(
+            project_id=project_id,
+            ingestion_key_id=ingestion_key_id,
+
             sdk_name=extracted_event.sdk_name,
             sdk_version=extracted_event.sdk_version,
 

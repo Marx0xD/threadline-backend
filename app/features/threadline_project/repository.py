@@ -125,3 +125,18 @@ class ThreadlineProjectRepository:
         await self.db.flush()
         await self.db.refresh(ingestion_key_meta)
         return ingestion_key_meta
+
+    async def resolve_ingestion_key_project(
+        self, key_hash: str, prefix: str
+    ) -> ThreadlineIngestionKey | None:
+        query = (
+            select(ThreadlineIngestionKey)
+            .where(ThreadlineIngestionKey.key_prefix == prefix)
+            .where(ThreadlineIngestionKey.key_hash == key_hash)
+            .where(ThreadlineIngestionKey.revoked_at.is_(None))
+        )
+        result = await self.db.execute(query)
+        ingestion_key_meta = result.scalar_one_or_none()
+        if ingestion_key_meta is None:
+            return None
+        return ingestion_key_meta
