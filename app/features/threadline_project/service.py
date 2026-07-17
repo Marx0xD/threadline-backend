@@ -25,6 +25,7 @@ class ThreadlineProjectService:
 
         async with self.db.begin():
             project = await self.repository.create_project(project_data)
+        
             raw_secret = generate_raw_ingestion_key()
             prefix = raw_secret[:16]
             key_hash = generate_hash_ingestion_key(raw_secret)
