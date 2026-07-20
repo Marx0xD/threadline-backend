@@ -1,3 +1,4 @@
+import uuid
 from typing import Any
 
 from sqlalchemy import func, select
@@ -29,6 +30,31 @@ class RuntimeEvidenceRepository:
         except SQLAlchemyError as exc:
             raise RuntimeError(
                 f"Failed to fetch runtime events for flow_id={flow_id}"
+            ) from exc
+
+    async def events_by_project_and_flow_id(
+        self,
+        *,
+        project_id: uuid.UUID,
+        flow_id: str,
+    ) -> list[RawRuntimeEvent]:
+        try:
+            query = (
+                select(RawRuntimeEvent)
+                .where(RawRuntimeEvent.project_id == project_id)
+                .where(RawRuntimeEvent.flow_id == flow_id)
+                .order_by(
+                    RawRuntimeEvent.event_timestamp.asc(),
+                    RawRuntimeEvent.received_at.asc(),
+                    RawRuntimeEvent.id.asc(),
+                )
+            )
+            results = await self.db.execute(query)
+            return list(results.scalars().all())
+        except SQLAlchemyError as exc:
+            raise RuntimeError(
+                f"Failed to fetch runtime events for project_id={project_id} "
+                f"and flow_id={flow_id}"
             ) from exc
 
     async def events_by_corr_id(

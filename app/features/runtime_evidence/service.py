@@ -1,3 +1,4 @@
+import uuid
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -16,6 +17,17 @@ class RuntimeEvidenceService:
     ) -> list[RawRuntimeEvent]:
         events = await self.repository.events_by_flow_id(flow_id=flow_id)
         return events
+
+    async def get_events_by_project_and_flow_id(
+        self,
+        *,
+        project_id: uuid.UUID,
+        flow_id: str,
+    ) -> list[RawRuntimeEvent]:
+        return await self.repository.events_by_project_and_flow_id(
+            project_id=project_id,
+            flow_id=flow_id,
+        )
 
     async def get_events_by_correlation_id(
         self,

@@ -1,4 +1,5 @@
 import json
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -298,7 +299,7 @@ def test_build_case_values_serializes_case_file_datetimes_to_iso_strings() -> No
     completed_event.http_status_code = 200
 
     case_values = builder.build_case_values(
-        project_id="project_123",
+        project_id=uuid.UUID("00000000-0000-0000-0000-000000000123"),
         flow_id="flow_123",
         events=[started_event, completed_event],
     )
@@ -307,6 +308,7 @@ def test_build_case_values_serializes_case_file_datetimes_to_iso_strings() -> No
     assert case_values["completed_at"] == completed_timestamp
 
     case_file = case_values["case_file"]
+    assert case_file["case"]["project_id"] == "00000000-0000-0000-0000-000000000123"
     assert case_file["request"]["started_at"] == BASE_TIMESTAMP.isoformat()
     assert case_file["request"]["completed_at"] == completed_timestamp.isoformat()
     assert case_file["timeline"][0]["timestamp"] == BASE_TIMESTAMP.isoformat()

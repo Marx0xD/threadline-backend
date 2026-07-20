@@ -4,6 +4,7 @@ from typing import Any
 from sqlalchemy import delete, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from app.features.flow_reconstruction.models import ReconstructedFlowCase
 
@@ -15,7 +16,7 @@ class ReconstructedFlowCaseRepository:
     async def persist_case(
         self,
         *,
-        project_id: str,
+        project_id: uuid.UUID,
         flow_id: str,
         service_name: str | None,
         environment: str | None,
@@ -61,17 +62,19 @@ class ReconstructedFlowCaseRepository:
         self.db.add(flow_case)
         await self.db.flush()
         await self.db.refresh(flow_case)
+        await self.db.refresh(flow_case, attribute_names=["project"])
         return flow_case
 
     async def get_case_by_project_and_flow(
         self,
         *,
-        project_id: str,
+        project_id: uuid.UUID,
         flow_id: str,
     ) -> ReconstructedFlowCase | None:
         if flow_id:
             query = (
                 select(ReconstructedFlowCase)
+                .options(selectinload(ReconstructedFlowCase.project))
                 .where(ReconstructedFlowCase.flow_id == flow_id)
                 .where(ReconstructedFlowCase.project_id == project_id)
             )
@@ -84,12 +87,13 @@ class ReconstructedFlowCaseRepository:
     async def list_cases_by_project_id(
         self,
         *,
-        project_id: str,
+        project_id: uuid.UUID,
         limit: int = 50,
         offset: int = 0,
     ) -> list[ReconstructedFlowCase]:
         query = (
             select(ReconstructedFlowCase)
+            .options(selectinload(ReconstructedFlowCase.project))
             .where(ReconstructedFlowCase.project_id == project_id)
             .order_by(ReconstructedFlowCase.created_at.desc())
             .limit(limit)
@@ -103,8 +107,10 @@ class ReconstructedFlowCaseRepository:
         *,
         flow_id: str,
     ) -> ReconstructedFlowCase | None:
-        query = select(ReconstructedFlowCase).where(
-            ReconstructedFlowCase.flow_id == flow_id
+        query = (
+            select(ReconstructedFlowCase)
+            .options(selectinload(ReconstructedFlowCase.project))
+            .where(ReconstructedFlowCase.flow_id == flow_id)
         )
         result = await self.db.execute(query)
         return result.scalars().first()
@@ -155,7 +161,7 @@ class ReconstructedFlowCaseRepository:
     async def upsert_case(
         self,
         *,
-        project_id: str,
+        project_id: uuid.UUID,
         flow_id: str,
         values: dict[str, Any],
     ) -> ReconstructedFlowCase:
@@ -207,13 +213,14 @@ class ReconstructedFlowCaseRepository:
 
         await self.db.flush()
         await self.db.refresh(row)
+        await self.db.refresh(row, attribute_names=["project"])
 
         return row
 
     async def delete_case(
         self,
         *,
-        project_id: str,
+        project_id: uuid.UUID,
         flow_id: str,
     ) -> bool:
         try:
@@ -237,10 +244,11 @@ class ReconstructedFlowCaseRepository:
             ) from exc
 
     async def get_cases_by_project_and_flow_ids(
-        self, flow_ids: list[str], project_id: str
+        self, flow_ids: list[str], project_id: uuid.UUID
     ) -> list[ReconstructedFlowCase]:
         query = (
             select(ReconstructedFlowCase)
+            .options(selectinload(ReconstructedFlowCase.project))
             .where(ReconstructedFlowCase.project_id == project_id)
             .where(ReconstructedFlowCase.flow_id.in_(flow_ids))
         )

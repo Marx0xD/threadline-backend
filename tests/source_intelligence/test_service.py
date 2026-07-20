@@ -1,23 +1,23 @@
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
 from app.features.source_intelligence.repository import (
     SourceIntelligenceRepositoryError,
     SourceSnapshotConstraintError,
+    SourceVersionMapping,
 )
-from app.features.source_intelligence.schemas import SourceSnapshotUploadRequest
+from app.features.source_intelligence.schemas import SourceSnapshotBatchUploadRequest
 from app.features.source_intelligence.service import (
     InvalidSourceSnapshotIngestionKeyError,
     SourceSnapshotService,
     SourceSnapshotServiceError,
+    SourceVersionConflictError,
 )
 
 
-SNAPSHOT_HASH = "a" * 64
-FILE_HASH = "b" * 64
 HEAD_COMMIT = "c" * 40
 
 
@@ -35,198 +35,208 @@ class FakeDb:
 
 class FakeSourceIntelligenceRepository:
     def __init__(self) -> None:
-        self.get_snapshot_results = []
-        self.created_snapshot = SimpleNamespace(id=uuid4())
-        self.create_snapshot_error = None
-        self.created_files = None
-        self.create_files_error = None
-        self.get_calls = []
-        self.create_snapshot_calls = []
-        self.create_files_calls = []
+        self.version_mappings: list[SourceVersionMapping] = []
+        self.recovered_version_mappings: list[SourceVersionMapping] = []
+        self.snapshots: list[SimpleNamespace] = []
+        self.persist_error: Exception | None = None
+        self.version_queries: list[dict] = []
+        self.snapshot_queries: list[dict] = []
+        self.persist_calls = []
 
-    async def get_snapshot_by_project_and_hash(self, project_id, snapshot_hash):
-        self.get_calls.append(
+    async def get_source_versions_by_project_and_keys(self, **kwargs):
+        self.version_queries.append(kwargs)
+        if self.persist_calls and self.recovered_version_mappings:
+            return self.recovered_version_mappings
+        return self.version_mappings
+
+    async def get_snapshots_by_project_and_hashes(self, **kwargs):
+        self.snapshot_queries.append(kwargs)
+        return self.snapshots
+
+    async def persist_snapshot_batch(self, data):
+        self.persist_calls.append(data)
+        if self.persist_error is not None:
+            raise self.persist_error
+
+
+def snapshot_item(key: UUID, snapshot_hash: str, *, files=None) -> dict:
+    return {
+        "source_version_key": str(key),
+        "snapshot_hash": snapshot_hash,
+        "head_commit": HEAD_COMMIT,
+        "is_dirty": False,
+        "files": files or [],
+    }
+
+
+def file_payload(index: int) -> dict:
+    return {
+        "relative_path": f"app/file_{index}.py",
+        "file_hash": f"{index:064x}"[-64:],
+        "language": "python",
+        "parse_status": "success",
+        "symbols": [
             {
-                "project_id": project_id,
-                "snapshot_hash": snapshot_hash,
+                "kind": "function",
+                "name": f"handler_{index}",
+                "qualified_name": f"app.file_{index}.handler_{index}",
+                "start_line": 1,
+                "end_line": 2,
             }
-        )
-        if self.get_snapshot_results:
-            return self.get_snapshot_results.pop(0)
-        return None
-
-    async def create_source_snapshot(
-        self,
-        project_id,
-        snapshot_hash,
-        head_commit,
-        is_dirty,
-    ):
-        self.create_snapshot_calls.append(
-            {
-                "project_id": project_id,
-                "snapshot_hash": snapshot_hash,
-                "head_commit": head_commit,
-                "is_dirty": is_dirty,
-            }
-        )
-        if self.create_snapshot_error is not None:
-            raise self.create_snapshot_error
-        return self.created_snapshot
-
-    async def create_files_with_children_for_snapshot(
-        self,
-        source_snapshot_id,
-        files,
-    ):
-        self.create_files_calls.append(
-            {
-                "source_snapshot_id": source_snapshot_id,
-                "files": files,
-            }
-        )
-        if self.create_files_error is not None:
-            raise self.create_files_error
-        self.created_files = files
-        return []
-
-
-def build_payload() -> SourceSnapshotUploadRequest:
-    return SourceSnapshotUploadRequest(
-        snapshot_hash=SNAPSHOT_HASH,
-        head_commit=HEAD_COMMIT,
-        is_dirty=False,
-        files=[
-            {
-                "relative_path": "app/main.py",
-                "file_hash": FILE_HASH,
-                "language": "python",
-                "parse_status": "parsed",
-                "error": None,
-                "symbols": [
-                    {
-                        "symbol_type": "function",
-                        "name": "main",
-                        "qualified_name": "app.main.main",
-                        "start_line": 3,
-                        "end_line": 8,
-                    },
-                    {
-                        "symbol_type": "class",
-                        "name": "App",
-                        "qualified_name": "app.main.App",
-                        "start_line": 10,
-                        "end_line": 20,
-                    },
-                ],
-                "routes": [
-                    {
-                        "http_method": "get",
-                        "route_path": "/health",
-                        "handler_name": "health",
-                        "start_line": 30,
-                        "end_line": 34,
-                    }
-                ],
-            },
-            {
-                "relative_path": "app/empty.py",
-                "file_hash": "d" * 64,
-                "language": "python",
-                "parse_status": "parsed",
-                "symbols": [],
-                "routes": [],
-            },
         ],
-    )
+        "routes": [
+            {
+                "method": "GET",
+                "path": f"/items/{index}",
+                "handler": f"handler_{index}",
+                "start_line": 1,
+                "end_line": 2,
+            }
+        ],
+    }
 
 
-def build_service(project_id):
+def payload(*items: dict) -> SourceSnapshotBatchUploadRequest:
+    return SourceSnapshotBatchUploadRequest(snapshots=list(items))
+
+
+def build_service(project_id: UUID):
     db = FakeDb()
-    repo = FakeSourceIntelligenceRepository()
     service = SourceSnapshotService(db)
+    repo = FakeSourceIntelligenceRepository()
     service.repository = repo
-    service._resolve_project_id_for_ingestion_key = AsyncMock(
-        return_value=project_id
-    )
+    service._resolve_project_id_for_ingestion_key = AsyncMock(return_value=project_id)
     return service, db, repo
 
 
 @pytest.mark.asyncio
-async def test_new_snapshot_returns_accepted_commits_and_maps_symbols() -> None:
+async def test_batch_accepts_several_new_snapshots_with_one_key_lookup_and_commit():
     project_id = uuid4()
+    first_key, second_key = uuid4(), uuid4()
     service, db, repo = build_service(project_id)
-    payload = build_payload()
 
-    response = await service.ingest_snapshot_metadata(
-        raw_ingestion_key="raw-key",
-        payload=payload,
+    result = await service.ingest_snapshot_metadata_batch(
+        "raw-key",
+        payload(
+            snapshot_item(first_key, "a" * 64, files=[file_payload(1)]),
+            snapshot_item(second_key, "b" * 64, files=[file_payload(2)]),
+        ),
     )
 
-    assert response.status == "accepted"
-    assert response.project_id == project_id
-    assert response.snapshot_id == repo.created_snapshot.id
-    assert response.snapshot_hash == SNAPSHOT_HASH
-    assert response.file_count == 2
-    assert response.symbol_count == 2
-    assert response.route_count == 1
+    assert [item.status for item in result.results] == ["accepted", "accepted"]
+    service._resolve_project_id_for_ingestion_key.assert_awaited_once_with("raw-key")
+    assert len(repo.version_queries) == len(repo.snapshot_queries) == 1
+    assert len(repo.persist_calls) == 1
+    assert len(repo.persist_calls[0].snapshot_rows) == 2
+    assert len(repo.persist_calls[0].source_version_rows) == 2
     assert db.commit_count == 1
-    assert db.rollback_count == 0
 
-    service._resolve_project_id_for_ingestion_key.assert_awaited_once_with(
-        "raw-key"
+
+@pytest.mark.asyncio
+async def test_batch_builds_one_file_insert_collection_for_two_hundred_files():
+    project_id, key = uuid4(), uuid4()
+    service, _, repo = build_service(project_id)
+    files = [file_payload(index) for index in range(200)]
+
+    await service.ingest_snapshot_metadata_batch(
+        "raw-key",
+        payload(snapshot_item(key, "a" * 64, files=files)),
     )
-    assert repo.create_snapshot_calls == [
-        {
-            "project_id": project_id,
-            "snapshot_hash": SNAPSHOT_HASH,
-            "head_commit": HEAD_COMMIT,
-            "is_dirty": False,
-        }
+
+    assert len(repo.persist_calls) == 1
+    data = repo.persist_calls[0]
+    assert len(data.file_rows) == len(data.symbol_rows) == len(data.route_rows) == 200
+
+
+@pytest.mark.asyncio
+async def test_batch_reuses_existing_snapshot_and_inserts_only_source_versions():
+    project_id, first_key, second_key = uuid4(), uuid4(), uuid4()
+    existing_snapshot = SimpleNamespace(id=uuid4(), snapshot_hash="a" * 64)
+    service, db, repo = build_service(project_id)
+    repo.snapshots = [existing_snapshot]
+
+    result = await service.ingest_snapshot_metadata_batch(
+        "raw-key",
+        payload(
+            snapshot_item(first_key, "a" * 64),
+            snapshot_item(second_key, "a" * 64),
+        ),
+    )
+
+    assert [item.status for item in result.results] == ["accepted", "accepted"]
+    data = repo.persist_calls[0]
+    assert data.snapshot_rows == data.file_rows == data.symbol_rows == data.route_rows == []
+    assert len(data.source_version_rows) == 2
+    assert db.commit_count == 1
+
+
+@pytest.mark.asyncio
+async def test_batch_returns_existing_and_new_results_in_request_order():
+    project_id, existing_key, new_key = uuid4(), uuid4(), uuid4()
+    service, _, repo = build_service(project_id)
+    repo.version_mappings = [
+        SourceVersionMapping(existing_key, uuid4(), "a" * 64),
     ]
-    assert len(repo.create_files_calls) == 1
-    created_file = repo.created_files[0]
-    assert created_file.symbols[0].symbol_type == "function"
-    assert created_file.symbols[1].symbol_type == "class"
-    assert created_file.routes[0].method == "GET"
+
+    result = await service.ingest_snapshot_metadata_batch(
+        "raw-key",
+        payload(snapshot_item(existing_key, "a" * 64), snapshot_item(new_key, "b" * 64)),
+    )
+
+    assert [item.status for item in result.results] == ["existing", "accepted"]
+    assert len(repo.persist_calls[0].snapshot_rows) == 1
 
 
 @pytest.mark.asyncio
-async def test_existing_snapshot_returns_existing_without_creating_metadata() -> None:
-    project_id = uuid4()
-    existing_snapshot = SimpleNamespace(id=uuid4())
-    service, db, repo = build_service(project_id)
-    repo.get_snapshot_results = [existing_snapshot]
+async def test_duplicate_identical_items_are_deterministic_without_duplicate_rows():
+    project_id, key = uuid4(), uuid4()
+    service, _, repo = build_service(project_id)
+    item = snapshot_item(key, "a" * 64)
 
-    response = await service.ingest_snapshot_metadata(
-        raw_ingestion_key="raw-key",
-        payload=build_payload(),
-    )
+    result = await service.ingest_snapshot_metadata_batch("raw-key", payload(item, item))
 
-    assert response.status == "existing"
-    assert response.snapshot_id == existing_snapshot.id
-    assert response.project_id == project_id
-    assert response.file_count == 2
-    assert response.symbol_count == 2
-    assert response.route_count == 1
-    assert repo.create_snapshot_calls == []
-    assert repo.create_files_calls == []
-    assert db.commit_count == 0
-    assert db.rollback_count == 0
+    assert [item.status for item in result.results] == ["accepted", "accepted"]
+    assert len(repo.persist_calls[0].snapshot_rows) == 1
+    assert len(repo.persist_calls[0].source_version_rows) == 1
 
 
 @pytest.mark.asyncio
-async def test_repository_failure_rolls_back_and_raises_service_error() -> None:
-    project_id = uuid4()
+async def test_conflicting_key_hashes_reject_before_persistence():
+    project_id, key = uuid4(), uuid4()
     service, db, repo = build_service(project_id)
-    repo.create_files_error = SourceIntelligenceRepositoryError(
-        "repository failed"
-    )
+
+    with pytest.raises(SourceVersionConflictError):
+        await service.ingest_snapshot_metadata_batch(
+            "raw-key",
+            payload(snapshot_item(key, "a" * 64), snapshot_item(key, "b" * 64)),
+        )
+
+    assert repo.persist_calls == []
+    assert db.commit_count == db.rollback_count == 0
+
+
+@pytest.mark.asyncio
+async def test_existing_key_with_different_hash_is_a_conflict():
+    project_id, key = uuid4(), uuid4()
+    service, _, repo = build_service(project_id)
+    repo.version_mappings = [SourceVersionMapping(key, uuid4(), "a" * 64)]
+
+    with pytest.raises(SourceVersionConflictError):
+        await service.ingest_snapshot_metadata_batch(
+            "raw-key", payload(snapshot_item(key, "b" * 64))
+        )
+
+    assert repo.persist_calls == []
+
+
+@pytest.mark.asyncio
+async def test_repository_failure_rolls_back_once_and_raises_service_error():
+    service, db, repo = build_service(uuid4())
+    repo.persist_error = SourceIntelligenceRepositoryError("failed")
 
     with pytest.raises(SourceSnapshotServiceError):
-        await service.ingest_snapshot_metadata(
-            raw_ingestion_key="raw-key",
-            payload=build_payload(),
+        await service.ingest_snapshot_metadata_batch(
+            "raw-key", payload(snapshot_item(uuid4(), "a" * 64))
         )
 
     assert db.rollback_count == 1
@@ -234,7 +244,7 @@ async def test_repository_failure_rolls_back_and_raises_service_error() -> None:
 
 
 @pytest.mark.asyncio
-async def test_invalid_key_exception_remains_distinguishable() -> None:
+async def test_invalid_key_exception_remains_distinguishable():
     db = FakeDb()
     service = SourceSnapshotService(db)
     service._resolve_project_id_for_ingestion_key = AsyncMock(
@@ -242,47 +252,44 @@ async def test_invalid_key_exception_remains_distinguishable() -> None:
     )
 
     with pytest.raises(InvalidSourceSnapshotIngestionKeyError):
-        await service.ingest_snapshot_metadata(
-            raw_ingestion_key="bad-key",
-            payload=build_payload(),
+        await service.ingest_snapshot_metadata_batch(
+            "bad-key", payload(snapshot_item(uuid4(), "a" * 64))
         )
 
-    assert db.rollback_count == 0
-    assert db.commit_count == 0
+    assert db.rollback_count == db.commit_count == 0
 
 
 @pytest.mark.asyncio
-async def test_constraint_failure_rolls_back_reloads_and_returns_existing() -> None:
-    project_id = uuid4()
-    existing_snapshot = SimpleNamespace(id=uuid4())
+async def test_constraint_race_rolls_back_once_and_reloads_set_based_mappings():
+    project_id, key = uuid4(), uuid4()
     service, db, repo = build_service(project_id)
-    repo.get_snapshot_results = [None, existing_snapshot]
-    repo.create_snapshot_error = SourceSnapshotConstraintError("constraint")
+    repo.persist_error = SourceSnapshotConstraintError("race")
+    repo.recovered_version_mappings = [SourceVersionMapping(key, uuid4(), "a" * 64)]
 
-    response = await service.ingest_snapshot_metadata(
-        raw_ingestion_key="raw-key",
-        payload=build_payload(),
+    result = await service.ingest_snapshot_metadata_batch(
+        "raw-key", payload(snapshot_item(key, "a" * 64))
     )
 
-    assert response.status == "existing"
-    assert response.snapshot_id == existing_snapshot.id
+    assert result.results[0].status == "existing"
     assert db.rollback_count == 1
-    assert db.commit_count == 0
-    assert len(repo.get_calls) == 2
+    assert len(repo.version_queries) == 2
+    assert len(repo.snapshot_queries) == 2
 
 
 @pytest.mark.asyncio
-async def test_constraint_failure_without_matching_snapshot_raises_service_error() -> None:
-    project_id = uuid4()
+async def test_constraint_race_with_different_mapping_is_a_conflict():
+    project_id, key = uuid4(), uuid4()
     service, db, repo = build_service(project_id)
-    repo.get_snapshot_results = [None, None]
-    repo.create_snapshot_error = SourceSnapshotConstraintError("constraint")
+    repo.persist_error = SourceSnapshotConstraintError("race")
+    repo.recovered_version_mappings = [
+        SourceVersionMapping(key, uuid4(), "b" * 64)
+    ]
 
-    with pytest.raises(SourceSnapshotServiceError):
-        await service.ingest_snapshot_metadata(
-            raw_ingestion_key="raw-key",
-            payload=build_payload(),
+    with pytest.raises(SourceVersionConflictError):
+        await service.ingest_snapshot_metadata_batch(
+            "raw-key", payload(snapshot_item(key, "a" * 64))
         )
 
     assert db.rollback_count == 1
-    assert db.commit_count == 0
+    assert len(repo.version_queries) == 2
+    assert len(repo.snapshot_queries) == 2

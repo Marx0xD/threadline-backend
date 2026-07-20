@@ -1,4 +1,5 @@
 from uuid import uuid4
+from unittest.mock import AsyncMock
 
 import pytest
 from sqlalchemy import select
@@ -9,11 +10,13 @@ from app.features.source_intelligence.models import (
     SourceRoute,
     SourceSnapshot,
     SourceSymbol,
+    SourceVersion,
 )
 from app.features.source_intelligence.repository import (
     SourceFileCreateData,
     SourceIntelligenceRepository,
     SourceRouteCreateData,
+    SourceSnapshotBatchPersistenceData,
     SourceSnapshotConstraintError,
     SourceSymbolCreateData,
 )
@@ -292,3 +295,158 @@ async def test_create_files_with_children_accepts_empty_file_list(db_session):
     )
 
     assert created_files == []
+
+
+@pytest.mark.asyncio
+async def test_batch_persistence_uses_complete_row_collections(db_session):
+    repo = SourceIntelligenceRepository(db_session)
+    project = await _create_project(db_session)
+    snapshot_id, source_file_id, version_id = uuid4(), uuid4(), uuid4()
+    symbol_id, route_id = uuid4(), uuid4()
+    source_version_key = uuid4()
+
+    await repo.persist_snapshot_batch(
+        SourceSnapshotBatchPersistenceData(
+            snapshot_rows=[
+                {
+                    "id": snapshot_id,
+                    "project_id": project.id,
+                    "snapshot_hash": "f" * 64,
+                    "head_commit": None,
+                    "is_dirty": False,
+                }
+            ],
+            file_rows=[
+                {
+                    "id": source_file_id,
+                    "source_snapshot_id": snapshot_id,
+                    "relative_path": "app/main.py",
+                    "file_hash": FILE_HASH,
+                    "language": "python",
+                    "parse_status": "success",
+                    "error": None,
+                }
+            ],
+            symbol_rows=[
+                {
+                    "id": symbol_id,
+                    "source_file_id": source_file_id,
+                    "symbol_type": "function",
+                    "name": "main",
+                    "qualified_name": "app.main.main",
+                    "start_line": 1,
+                    "end_line": 2,
+                }
+            ],
+            route_rows=[
+                {
+                    "id": route_id,
+                    "source_file_id": source_file_id,
+                    "method": "GET",
+                    "path": "/health",
+                    "handler": "health",
+                    "start_line": 1,
+                    "end_line": 2,
+                }
+            ],
+            source_version_rows=[
+                {
+                    "id": version_id,
+                    "project_id": project.id,
+                    "source_snapshot_id": snapshot_id,
+                    "source_version_key": source_version_key,
+                }
+            ],
+        )
+    )
+
+    mappings = await repo.get_source_versions_by_project_and_keys(
+        project_id=project.id,
+        source_version_keys=[source_version_key],
+    )
+    result = await db_session.execute(
+        select(SourceVersion).where(SourceVersion.id == version_id)
+    )
+
+    assert result.scalar_one().source_snapshot_id == snapshot_id
+    assert mappings[0].snapshot_hash == "f" * 64
+
+
+@pytest.mark.asyncio
+async def test_batch_persistence_executes_once_per_nonempty_table_for_many_rows():
+    db = AsyncMock(spec=AsyncSession)
+    repo = SourceIntelligenceRepository(db)
+    project_id = uuid4()
+    snapshot_id = uuid4()
+    source_version_key = uuid4()
+    file_rows = [
+        {
+            "id": uuid4(),
+            "source_snapshot_id": snapshot_id,
+            "relative_path": f"app/file_{index}.py",
+            "file_hash": f"{index:064x}"[-64:],
+            "language": "python",
+            "parse_status": "success",
+            "error": None,
+        }
+        for index in range(200)
+    ]
+
+    await repo.persist_snapshot_batch(
+        SourceSnapshotBatchPersistenceData(
+            snapshot_rows=[
+                {
+                    "id": snapshot_id,
+                    "project_id": project_id,
+                    "snapshot_hash": "f" * 64,
+                    "head_commit": None,
+                    "is_dirty": False,
+                }
+            ],
+            file_rows=file_rows,
+            symbol_rows=[
+                {
+                    "id": uuid4(),
+                    "source_file_id": row["id"],
+                    "symbol_type": "function",
+                    "name": f"handler_{index}",
+                    "qualified_name": None,
+                    "start_line": 1,
+                    "end_line": 2,
+                }
+                for index, row in enumerate(file_rows)
+            ],
+            route_rows=[
+                {
+                    "id": uuid4(),
+                    "source_file_id": row["id"],
+                    "method": "GET",
+                    "path": f"/items/{index}",
+                    "handler": f"handler_{index}",
+                    "start_line": 1,
+                    "end_line": 2,
+                }
+                for index, row in enumerate(file_rows)
+            ],
+            source_version_rows=[
+                {
+                    "id": uuid4(),
+                    "project_id": project_id,
+                    "source_snapshot_id": snapshot_id,
+                    "source_version_key": source_version_key,
+                }
+            ],
+        )
+    )
+
+    assert db.execute.await_count == 5
+    assert [
+        call.args[0].table.name for call in db.execute.await_args_list
+    ] == [
+        "threadline_source_snapshot",
+        "threadline_source_file",
+        "threadline_source_symbol",
+        "threadline_source_route",
+        "threadline_source_version",
+    ]
+    assert len(db.execute.await_args_list[1].args[1]) == 200

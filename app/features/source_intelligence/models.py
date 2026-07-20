@@ -21,6 +21,7 @@ class SourceSnapshot(Base):
     )
 
     project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
         ForeignKey("threadline_project.id", ondelete="CASCADE"),
         nullable=False,
     )
@@ -33,6 +34,10 @@ class SourceSnapshot(Base):
         back_populates="source_snapshots",
     )
     source_files: Mapped[list["SourceFile"]] = relationship(
+        back_populates="source_snapshot",
+        cascade="all, delete-orphan",
+    )
+    source_versions: Mapped[list["SourceVersion"]] = relationship(
         back_populates="source_snapshot",
         cascade="all, delete-orphan",
     )
@@ -134,4 +139,44 @@ class SourceRoute(Base):
 
     source_file: Mapped["SourceFile"] = relationship(
         back_populates="source_routes",
+    )
+
+
+class SourceVersion(Base):
+    __tablename__ = "threadline_source_version"
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), default=uuid.uuid4, primary_key=True
+    )
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("threadline_project.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    source_snapshot_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("threadline_source_snapshot.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    source_version_key: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=False,
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        default=utc_now,
+        nullable=False,
+    )
+
+    project: Mapped["ThreadlineProject"] = relationship(back_populates="source_versions")
+    source_snapshot: Mapped["SourceSnapshot"] = relationship(
+        back_populates="source_versions",
+    )
+
+    __table_args__ = (
+        UniqueConstraint(
+            "project_id",
+            "source_version_key",
+            name="uq_source_version_project_key",
+        ),
     )

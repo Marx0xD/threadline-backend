@@ -1,5 +1,6 @@
 import hashlib
 import json
+import uuid
 from datetime import date, datetime
 from typing import Any
 
@@ -10,7 +11,7 @@ class FlowCaseBuilder:
     def build_case_values(
         self,
         *,
-        project_id: str,
+        project_id: uuid.UUID,
         flow_id: str,
         events: list[RawRuntimeEvent],
     ) -> dict[str, Any]:
@@ -63,6 +64,8 @@ class FlowCaseBuilder:
     def _serialize_case_file_value(self, value: Any) -> str:
         if isinstance(value, (date, datetime)):
             return value.isoformat()
+        if isinstance(value, uuid.UUID):
+            return str(value)
         raise TypeError(
             f"Object of type {type(value).__name__} is not JSON serializable"
         )
@@ -70,7 +73,7 @@ class FlowCaseBuilder:
     def _build_case_file(
         self,
         *,
-        project_id: str,
+        project_id: uuid.UUID,
         flow_id: str,
         events: list[RawRuntimeEvent],
     ) -> dict[str, Any]:
@@ -80,7 +83,7 @@ class FlowCaseBuilder:
             "case": {
                 "project_id": project_id,
                 "flow_id": flow_id,
-                "reconstruction_version": "1",
+                "reconstruction_version": 1,
             },
             "request": self._build_request_summary(ordered_events),
             "timeline": self._build_timeline(ordered_events),

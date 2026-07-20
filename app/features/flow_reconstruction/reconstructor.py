@@ -1,3 +1,5 @@
+import uuid
+
 from app.features.flow_reconstruction.builder import FlowCaseBuilder
 from app.features.flow_reconstruction.models import ReconstructedFlowCase
 from app.features.flow_reconstruction.service import FlowReconstructionService
@@ -23,11 +25,12 @@ class FlowReconstructor:
     async def reconstruct_flow(
         self,
         *,
-        project_id: str,
+        project_id: uuid.UUID,
         flow_id: str,
     ) -> ReconstructedFlowCase:
-        events = await self.runtime_evidence_service.get_events_by_flow_id(
-            flow_id=flow_id
+        events = await self.runtime_evidence_service.get_events_by_project_and_flow_id(
+            project_id=project_id,
+            flow_id=flow_id,
         )
         if not events:
             raise FlowEvidenceNotFoundError(
@@ -44,7 +47,7 @@ class FlowReconstructor:
     async def reconstruct_many_flows(
         self,
         *,
-        project_id: str,
+        project_id: uuid.UUID,
         flow_ids: list[str],
     ) -> list[ReconstructedFlowCase]:
         reconstructed_cases: list[ReconstructedFlowCase] = []
@@ -59,7 +62,7 @@ class FlowReconstructor:
         return reconstructed_cases
 
     async def get_or_reconstruct_flow(
-        self, *, project_id: str, flow_id: str
+        self, *, project_id: uuid.UUID, flow_id: str
     ) -> ReconstructedFlowCase:
         case = await self.flow_case_service.get_case_by_project_and_flow(
             project_id=project_id, flow_id=flow_id
@@ -72,7 +75,7 @@ class FlowReconstructor:
         return case
 
     async def get_or_reconstruct_many_flows(
-        self, *, project_id: str, flow_ids: list[str]
+        self, *, project_id: uuid.UUID, flow_ids: list[str]
     ) -> list[ReconstructedFlowCase]:
         cached_cases = await self.flow_case_service.get_cases_by_project_and_flow_ids(
             flow_ids=flow_ids,

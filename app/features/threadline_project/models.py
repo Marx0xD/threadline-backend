@@ -9,7 +9,8 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database.base import Base
 
 if TYPE_CHECKING:
-    from app.features.source_intelligence.models import SourceSnapshot
+    from app.features.flow_reconstruction.models import ReconstructedFlowCase
+    from app.features.source_intelligence.models import SourceSnapshot, SourceVersion
 
 
 def utc_now() -> datetime:
@@ -26,6 +27,16 @@ class ThreadlineProject(Base):
     )
 
     source_snapshots: Mapped[list["SourceSnapshot"]] = relationship(
+        back_populates="project",
+        cascade="all, delete-orphan",
+    )
+
+    source_versions: Mapped[list["SourceVersion"]] = relationship(
+        back_populates="project",
+        cascade="all, delete-orphan",
+    )
+
+    reconstructed_flow_cases: Mapped[list["ReconstructedFlowCase"]] = relationship(
         back_populates="project",
         cascade="all, delete-orphan",
     )

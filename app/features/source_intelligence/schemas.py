@@ -7,6 +7,7 @@ from typing import Literal
 from uuid import UUID
 
 from pydantic import (
+    AliasChoices,
     BaseModel,
     ConfigDict,
     Field,
@@ -51,15 +52,31 @@ class SourceLocationPayload(SourcePayloadBase):
 
 
 class SourceSymbolPayload(SourceLocationPayload):
-    symbol_type: str = Field(min_length=1, max_length=100)
+    symbol_type: str = Field(
+        min_length=1,
+        max_length=100,
+        validation_alias=AliasChoices("kind", "symbol_type"),
+    )
     name: str = Field(min_length=1, max_length=500)
     qualified_name: str | None = Field(default=None, max_length=1000)
 
 
 class SourceRoutePayload(SourceLocationPayload):
-    http_method: str = Field(min_length=1, max_length=20)
-    route_path: str = Field(min_length=1, max_length=2000)
-    handler_name: str | None = Field(default=None, max_length=1000)
+    http_method: str = Field(
+        min_length=1,
+        max_length=20,
+        validation_alias=AliasChoices("method", "http_method"),
+    )
+    route_path: str = Field(
+        min_length=1,
+        max_length=2000,
+        validation_alias=AliasChoices("path", "route_path"),
+    )
+    handler_name: str | None = Field(
+        default=None,
+        max_length=1000,
+        validation_alias=AliasChoices("handler", "handler_name"),
+    )
 
     @field_validator("http_method")
     @classmethod
@@ -161,6 +178,28 @@ class SourceSnapshotUploadResponse(BaseModel):
     file_count: int = Field(ge=0)
     symbol_count: int = Field(ge=0)
     route_count: int = Field(ge=0)
+
+
+class SourceSnapshotUploadItem(SourceSnapshotUploadRequest):
+    source_version_key: UUID
+
+
+class SourceSnapshotBatchUploadRequest(SourcePayloadBase):
+    snapshots: list[SourceSnapshotUploadItem] = Field(min_length=1)
+
+
+class SourceSnapshotBatchResultItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_version_key: UUID
+    snapshot_hash: str
+    status: Literal["accepted", "existing"]
+
+
+class SourceSnapshotBatchUploadResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    results: list[SourceSnapshotBatchResultItem]
 
 
 class SourceResponseBase(BaseModel):

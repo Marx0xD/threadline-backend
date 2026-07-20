@@ -1,9 +1,20 @@
+from types import SimpleNamespace
+from uuid import uuid4
+
+import pytest
+from fastapi import HTTPException
 from fastapi.routing import APIRoute
 
+import app.features.source_intelligence.router as router_module
 from app.features.source_intelligence.router import router
 from app.features.source_intelligence.schemas import (
+    SourceSnapshotBatchUploadRequest,
     SourceSnapshotResponse,
-    SourceSnapshotUploadResponse,
+    SourceSnapshotBatchUploadResponse,
+)
+from app.features.source_intelligence.service import (
+    InvalidSourceSnapshotIngestionKeyError,
+    SourceVersionConflictError,
 )
 
 
@@ -32,8 +43,9 @@ def test_source_intelligence_routes_have_response_contracts() -> None:
     )
     assert (
         post_route.response_model.model_fields["data"].annotation
-        == SourceSnapshotUploadResponse
+        == SourceSnapshotBatchUploadResponse
     )
+    assert post_route.status_code == 200
 
 
 def test_source_intelligence_routes_register_expected_methods() -> None:
@@ -51,3 +63,81 @@ def test_source_intelligence_routes_register_expected_methods() -> None:
         ),
         ("/source-intelligence/snapshots", "POST"),
     }
+
+
+def _batch_payload() -> SourceSnapshotBatchUploadRequest:
+    return SourceSnapshotBatchUploadRequest(
+        snapshots=[
+            {
+                "source_version_key": str(uuid4()),
+                "snapshot_hash": "a" * 64,
+                "head_commit": None,
+                "is_dirty": False,
+                "files": [],
+            }
+        ]
+    )
+
+
+@pytest.mark.asyncio
+async def test_batch_ingestion_returns_declared_batch_response() -> None:
+    payload = _batch_payload()
+    expected = SourceSnapshotBatchUploadResponse(
+        results=[
+            {
+                "source_version_key": payload.snapshots[0].source_version_key,
+                "snapshot_hash": "a" * 64,
+                "status": "accepted",
+            }
+        ]
+    )
+    service = SimpleNamespace(
+        ingest_snapshot_metadata_batch=lambda **_: None,
+    )
+
+    async def ingest(**_):
+        return expected
+
+    service.ingest_snapshot_metadata_batch = ingest
+    response = await router_module.ingest_source_snapshots(
+        payload=payload,
+        service=service,
+        ingestion_key="raw-key",
+    )
+
+    assert response.data == expected
+    assert response.message == "Source snapshots ingested"
+
+
+@pytest.mark.asyncio
+async def test_batch_ingestion_maps_conflict_to_http_409() -> None:
+    async def ingest(**_):
+        raise SourceVersionConflictError("conflict")
+
+    service = SimpleNamespace(ingest_snapshot_metadata_batch=ingest)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await router_module.ingest_source_snapshots(
+            payload=_batch_payload(),
+            service=service,
+            ingestion_key="raw-key",
+        )
+
+    assert exc_info.value.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_batch_ingestion_preserves_invalid_key_http_401() -> None:
+    async def ingest(**_):
+        raise InvalidSourceSnapshotIngestionKeyError("invalid")
+
+    service = SimpleNamespace(ingest_snapshot_metadata_batch=ingest)
+
+    with pytest.raises(HTTPException) as exc_info:
+        await router_module.ingest_source_snapshots(
+            payload=_batch_payload(),
+            service=service,
+            ingestion_key="bad-key",
+        )
+
+    assert exc_info.value.status_code == 401

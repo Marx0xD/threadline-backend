@@ -5,7 +5,7 @@ from __future__ import annotations
 import uuid
 from dataclasses import dataclass
 
-from sqlalchemy import select
+from sqlalchemy import insert, select
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -15,6 +15,7 @@ from app.features.source_intelligence.models import (
     SourceRoute,
     SourceSnapshot,
     SourceSymbol,
+    SourceVersion,
 )
 
 
@@ -24,6 +25,34 @@ class SourceIntelligenceRepositoryError(RuntimeError):
 
 class SourceSnapshotConstraintError(SourceIntelligenceRepositoryError):
     pass
+
+
+@dataclass(frozen=True, slots=True)
+class SourceVersionMapping:
+    source_version_key: uuid.UUID
+    source_snapshot_id: uuid.UUID
+    snapshot_hash: str
+
+
+@dataclass(frozen=True, slots=True)
+class SourceSnapshotBatchPersistenceData:
+    snapshot_rows: list[dict]
+    file_rows: list[dict]
+    symbol_rows: list[dict]
+    route_rows: list[dict]
+    source_version_rows: list[dict]
+
+    @property
+    def has_writes(self) -> bool:
+        return any(
+            (
+                self.snapshot_rows,
+                self.file_rows,
+                self.symbol_rows,
+                self.route_rows,
+                self.source_version_rows,
+            )
+        )
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,6 +132,88 @@ class SourceIntelligenceRepository:
         except SQLAlchemyError as exc:
             raise SourceIntelligenceRepositoryError(
                 "Failed to retrieve source snapshot"
+            ) from exc
+
+    async def get_source_versions_by_project_and_keys(
+        self,
+        project_id: uuid.UUID,
+        source_version_keys: list[uuid.UUID],
+    ) -> list[SourceVersionMapping]:
+        if not source_version_keys:
+            return []
+
+        try:
+            query = (
+                select(
+                    SourceVersion.source_version_key,
+                    SourceVersion.source_snapshot_id,
+                    SourceSnapshot.snapshot_hash,
+                )
+                .join(
+                    SourceSnapshot,
+                    SourceSnapshot.id == SourceVersion.source_snapshot_id,
+                )
+                .where(SourceVersion.project_id == project_id)
+                .where(SourceVersion.source_version_key.in_(source_version_keys))
+            )
+            result = await self.db.execute(query)
+            return [
+                SourceVersionMapping(
+                    source_version_key=row.source_version_key,
+                    source_snapshot_id=row.source_snapshot_id,
+                    snapshot_hash=row.snapshot_hash,
+                )
+                for row in result
+            ]
+        except SQLAlchemyError as exc:
+            raise SourceIntelligenceRepositoryError(
+                "Failed to retrieve source version mappings"
+            ) from exc
+
+    async def get_snapshots_by_project_and_hashes(
+        self,
+        project_id: uuid.UUID,
+        snapshot_hashes: list[str],
+    ) -> list[SourceSnapshot]:
+        if not snapshot_hashes:
+            return []
+
+        try:
+            query = (
+                select(SourceSnapshot)
+                .where(SourceSnapshot.project_id == project_id)
+                .where(SourceSnapshot.snapshot_hash.in_(snapshot_hashes))
+            )
+            result = await self.db.execute(query)
+            return list(result.scalars().all())
+        except SQLAlchemyError as exc:
+            raise SourceIntelligenceRepositoryError(
+                "Failed to retrieve source snapshots"
+            ) from exc
+
+    async def persist_snapshot_batch(
+        self,
+        data: SourceSnapshotBatchPersistenceData,
+    ) -> None:
+        """Persist one complete source batch with at most one insert per table."""
+        try:
+            if data.snapshot_rows:
+                await self.db.execute(insert(SourceSnapshot), data.snapshot_rows)
+            if data.file_rows:
+                await self.db.execute(insert(SourceFile), data.file_rows)
+            if data.symbol_rows:
+                await self.db.execute(insert(SourceSymbol), data.symbol_rows)
+            if data.route_rows:
+                await self.db.execute(insert(SourceRoute), data.route_rows)
+            if data.source_version_rows:
+                await self.db.execute(insert(SourceVersion), data.source_version_rows)
+        except IntegrityError as exc:
+            raise SourceSnapshotConstraintError(
+                "Failed to persist source snapshot batch due to a constraint violation"
+            ) from exc
+        except SQLAlchemyError as exc:
+            raise SourceIntelligenceRepositoryError(
+                "Failed to persist source snapshot batch"
             ) from exc
 
     async def create_source_snapshot(

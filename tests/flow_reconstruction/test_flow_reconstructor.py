@@ -1,3 +1,4 @@
+import uuid
 from types import SimpleNamespace
 
 import pytest
@@ -6,6 +7,9 @@ from app.features.flow_reconstruction.reconstructor import (
     FlowEvidenceNotFoundError,
     FlowReconstructor,
 )
+
+
+PROJECT_ID = uuid.UUID("00000000-0000-0000-0000-000000000123")
 
 
 class FakeRuntimeEvidenceService:
@@ -17,6 +21,12 @@ class FakeRuntimeEvidenceService:
         self.get_events_by_flow_id_calls.append({"flow_id": flow_id})
         return self.events_by_flow_id.get(flow_id)
 
+    async def get_events_by_project_and_flow_id(
+        self, *, project_id: uuid.UUID, flow_id: str
+    ):
+        self.get_events_by_flow_id_calls.append({"flow_id": flow_id})
+        return self.events_by_flow_id.get(flow_id)
+
 
 class FakeFlowCaseService:
     def __init__(self, cached_cases=None) -> None:
@@ -25,7 +35,7 @@ class FakeFlowCaseService:
         self.get_case_by_project_and_flow_calls = []
         self.get_cases_by_project_and_flow_ids_calls = []
 
-    async def upsert_case(self, *, project_id: str, flow_id: str, values: dict):
+    async def upsert_case(self, *, project_id: uuid.UUID, flow_id: str, values: dict):
         self.upsert_case_calls.append(
             {
                 "project_id": project_id,
@@ -39,7 +49,9 @@ class FakeFlowCaseService:
             **values,
         )
 
-    async def get_case_by_project_and_flow(self, *, project_id: str, flow_id: str):
+    async def get_case_by_project_and_flow(
+        self, *, project_id: uuid.UUID, flow_id: str
+    ):
         self.get_case_by_project_and_flow_calls.append(
             {
                 "project_id": project_id,
@@ -51,7 +63,7 @@ class FakeFlowCaseService:
     async def get_cases_by_project_and_flow_ids(
         self,
         *,
-        project_id: str,
+        project_id: uuid.UUID,
         flow_ids: list[str],
     ):
         self.get_cases_by_project_and_flow_ids_calls.append(
@@ -71,7 +83,9 @@ class FakeBuilder:
     def __init__(self) -> None:
         self.build_case_values_calls = []
 
-    def build_case_values(self, *, project_id: str, flow_id: str, events: list[object]):
+    def build_case_values(
+        self, *, project_id: uuid.UUID, flow_id: str, events: list[object]
+    ):
         self.build_case_values_calls.append(
             {
                 "project_id": project_id,
@@ -104,7 +118,7 @@ def make_reconstructor(
 
 def make_case(flow_id: str):
     return SimpleNamespace(
-        project_id="project_123",
+        project_id=PROJECT_ID,
         flow_id=flow_id,
         terminal_state="completed",
         evidence_hash=f"cached-{flow_id}",
@@ -119,25 +133,25 @@ async def test_reconstruct_flow_builds_case_values_and_upserts_case():
     )
 
     result = await reconstructor.reconstruct_flow(
-        project_id="project_123",
+        project_id=PROJECT_ID,
         flow_id="flow_123",
     )
 
-    assert result.project_id == "project_123"
+    assert result.project_id == PROJECT_ID
     assert result.flow_id == "flow_123"
     assert result.terminal_state == "completed"
     assert result.evidence_hash == "hash-flow_123"
     assert runtime_service.get_events_by_flow_id_calls == [{"flow_id": "flow_123"}]
     assert builder.build_case_values_calls == [
         {
-            "project_id": "project_123",
+            "project_id": PROJECT_ID,
             "flow_id": "flow_123",
             "events": events,
         }
     ]
     assert flow_case_service.upsert_case_calls == [
         {
-            "project_id": "project_123",
+            "project_id": PROJECT_ID,
             "flow_id": "flow_123",
             "values": {
                 "terminal_state": "completed",
@@ -159,7 +173,7 @@ async def test_reconstruct_flow_raises_when_runtime_evidence_is_missing():
         match="No runtime events found for flow_id=flow_123",
     ):
         await reconstructor.reconstruct_flow(
-            project_id="project_123",
+            project_id=PROJECT_ID,
             flow_id="flow_123",
         )
 
@@ -178,7 +192,7 @@ async def test_reconstruct_many_flows_reconstructs_sequentially():
     )
 
     results = await reconstructor.reconstruct_many_flows(
-        project_id="project_123",
+        project_id=PROJECT_ID,
         flow_ids=["flow_1", "flow_2"],
     )
 
@@ -205,14 +219,14 @@ async def test_get_or_reconstruct_flow_returns_cached_case_without_reconstructin
     )
 
     result = await reconstructor.get_or_reconstruct_flow(
-        project_id="project_123",
+        project_id=PROJECT_ID,
         flow_id="flow_123",
     )
 
     assert result == cached_case
     assert flow_case_service.get_case_by_project_and_flow_calls == [
         {
-            "project_id": "project_123",
+            "project_id": PROJECT_ID,
             "flow_id": "flow_123",
         }
     ]
@@ -228,14 +242,14 @@ async def test_get_or_reconstruct_flow_reconstructs_when_cache_misses():
     )
 
     result = await reconstructor.get_or_reconstruct_flow(
-        project_id="project_123",
+        project_id=PROJECT_ID,
         flow_id="flow_123",
     )
 
     assert result.flow_id == "flow_123"
     assert flow_case_service.get_case_by_project_and_flow_calls == [
         {
-            "project_id": "project_123",
+            "project_id": PROJECT_ID,
             "flow_id": "flow_123",
         }
     ]
@@ -260,7 +274,7 @@ async def test_get_or_reconstruct_many_flows_reconstructs_missing_and_preserves_
     )
 
     results = await reconstructor.get_or_reconstruct_many_flows(
-        project_id="project_123",
+        project_id=PROJECT_ID,
         flow_ids=["flow_1", "flow_2", "flow_3"],
     )
 
@@ -268,7 +282,7 @@ async def test_get_or_reconstruct_many_flows_reconstructs_missing_and_preserves_
     assert results[1] == cached_flow_2
     assert flow_case_service.get_cases_by_project_and_flow_ids_calls == [
         {
-            "project_id": "project_123",
+            "project_id": PROJECT_ID,
             "flow_ids": ["flow_1", "flow_2", "flow_3"],
         }
     ]

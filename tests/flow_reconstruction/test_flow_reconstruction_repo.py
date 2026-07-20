@@ -82,7 +82,7 @@ async def test_upsert_case(db_session):
     project = await create_project(db_session)
 
     created_case = await repo.upsert_case(
-        project_id=project.project_id,
+        project_id=project.id,
         flow_id="flow_123",
         values=values,
     )
@@ -93,12 +93,12 @@ async def test_upsert_case(db_session):
         http_status_code=200,
     )
     updated_case = await repo.upsert_case(
-        project_id=project.project_id,
+        project_id=project.id,
         flow_id="flow_123",
         values=second_values,
     )
     assert updated_case.id == created_case.id
-    assert updated_case.project_id == "project_123"
+    assert updated_case.project_id == project.id
     assert updated_case.flow_id == "flow_123"
     assert updated_case.terminal_state == "completed"
     assert updated_case.evidence_hash == "evidence_hash_new"
@@ -113,7 +113,7 @@ async def test_upsert_case_rejects_invalid_fields(db_session):
 
     with pytest.raises(ValueError, match="Invalid ReconstructedFlowCase fields"):
         await repo.upsert_case(
-            project_id=project.project_id,
+            project_id=project.id,
             flow_id="flow_123",
             values=values,
         )
@@ -123,15 +123,15 @@ async def test_upsert_case_rejects_invalid_fields(db_session):
 async def test_get_case_by_project_and_flow_returns_matching_case(db_session):
     repo = ReconstructedFlowCaseRepository(db_session)
     project = await create_project(db_session)
-    await upsert_case(db_session, project_id=project.project_id, flow_id="flow_123")
+    await upsert_case(db_session, project_id=project.id, flow_id="flow_123")
 
     result = await repo.get_case_by_project_and_flow(
-        project_id=project.project_id,
+        project_id=project.id,
         flow_id="flow_123",
     )
 
     assert result is not None
-    assert result.project_id == project.project_id
+    assert result.project_id == project.id
     assert result.flow_id == "flow_123"
 
 
@@ -141,7 +141,7 @@ async def test_get_case_by_project_and_flow_returns_none_when_missing(db_session
     project = await create_project(db_session)
 
     result = await repo.get_case_by_project_and_flow(
-        project_id=project.project_id,
+        project_id=project.id,
         flow_id="missing_flow",
     )
 
@@ -155,22 +155,22 @@ async def test_get_cases_by_project_and_flow_ids_filters_by_project_and_flow_ids
     repo = ReconstructedFlowCaseRepository(db_session)
     project = await create_project(db_session, project_id="project_123")
     other_project = await create_project(db_session, project_id="project_other")
-    await upsert_case(db_session, project_id=project.project_id, flow_id="flow_1")
-    await upsert_case(db_session, project_id=project.project_id, flow_id="flow_2")
-    await upsert_case(db_session, project_id=project.project_id, flow_id="flow_3")
+    await upsert_case(db_session, project_id=project.id, flow_id="flow_1")
+    await upsert_case(db_session, project_id=project.id, flow_id="flow_2")
+    await upsert_case(db_session, project_id=project.id, flow_id="flow_3")
     await upsert_case(
         db_session,
-        project_id=other_project.project_id,
+        project_id=other_project.id,
         flow_id="flow_1",
     )
 
     results = await repo.get_cases_by_project_and_flow_ids(
-        project_id=project.project_id,
+        project_id=project.id,
         flow_ids=["flow_1", "flow_3", "missing_flow"],
     )
 
     assert {case.flow_id for case in results} == {"flow_1", "flow_3"}
-    assert {case.project_id for case in results} == {project.project_id}
+    assert {case.project_id for case in results} == {project.id}
 
 
 @pytest.mark.asyncio
@@ -180,30 +180,30 @@ async def test_list_cases_by_project_id_returns_project_cases_with_limit_and_off
     repo = ReconstructedFlowCaseRepository(db_session)
     project = await create_project(db_session, project_id="project_123")
     other_project = await create_project(db_session, project_id="project_other")
-    await upsert_case(db_session, project_id=project.project_id, flow_id="flow_1")
-    await upsert_case(db_session, project_id=project.project_id, flow_id="flow_2")
-    await upsert_case(db_session, project_id=project.project_id, flow_id="flow_3")
+    await upsert_case(db_session, project_id=project.id, flow_id="flow_1")
+    await upsert_case(db_session, project_id=project.id, flow_id="flow_2")
+    await upsert_case(db_session, project_id=project.id, flow_id="flow_3")
     await upsert_case(
         db_session,
-        project_id=other_project.project_id,
+        project_id=other_project.id,
         flow_id="flow_other",
     )
 
     results = await repo.list_cases_by_project_id(
-        project_id=project.project_id,
+        project_id=project.id,
         limit=2,
         offset=1,
     )
 
     assert len(results) == 2
-    assert {case.project_id for case in results} == {project.project_id}
+    assert {case.project_id for case in results} == {project.id}
 
 
 @pytest.mark.asyncio
 async def test_get_case_by_flow_id_returns_first_matching_case(db_session):
     repo = ReconstructedFlowCaseRepository(db_session)
     project = await create_project(db_session)
-    await upsert_case(db_session, project_id=project.project_id, flow_id="flow_123")
+    await upsert_case(db_session, project_id=project.id, flow_id="flow_123")
 
     result = await repo.get_case_by_flow_id(flow_id="flow_123")
 
@@ -217,7 +217,7 @@ async def test_update_case_updates_allowed_fields(db_session):
     project = await create_project(db_session)
     flow_case = await upsert_case(
         db_session,
-        project_id=project.project_id,
+        project_id=project.id,
         flow_id="flow_123",
     )
 
@@ -245,7 +245,7 @@ async def test_update_case_rejects_invalid_fields(db_session):
     project = await create_project(db_session)
     flow_case = await upsert_case(
         db_session,
-        project_id=project.project_id,
+        project_id=project.id,
         flow_id="flow_123",
     )
 
@@ -272,14 +272,14 @@ async def test_update_case_returns_none_when_case_missing(db_session):
 async def test_delete_case_deletes_matching_case(db_session):
     repo = ReconstructedFlowCaseRepository(db_session)
     project = await create_project(db_session)
-    await upsert_case(db_session, project_id=project.project_id, flow_id="flow_123")
+    await upsert_case(db_session, project_id=project.id, flow_id="flow_123")
 
     deleted = await repo.delete_case(
-        project_id=project.project_id,
+        project_id=project.id,
         flow_id="flow_123",
     )
     missing_case = await repo.get_case_by_project_and_flow(
-        project_id=project.project_id,
+        project_id=project.id,
         flow_id="flow_123",
     )
 
@@ -293,7 +293,7 @@ async def test_delete_case_returns_false_when_case_missing(db_session):
     project = await create_project(db_session)
 
     deleted = await repo.delete_case(
-        project_id=project.project_id,
+        project_id=project.id,
         flow_id="missing_flow",
     )
 

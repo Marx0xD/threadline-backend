@@ -1,5 +1,3 @@
-# app/features/source_intelligence/service.py
-
 from __future__ import annotations
 
 import uuid
@@ -11,17 +9,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.source_intelligence.models import SourceSnapshot
 from app.features.source_intelligence.repository import (
-    SourceFileCreateData,
     SourceIntelligenceRepository,
     SourceIntelligenceRepositoryError,
-    SourceRouteCreateData,
+    SourceSnapshotBatchPersistenceData,
     SourceSnapshotConstraintError,
-    SourceSymbolCreateData,
 )
 from app.features.source_intelligence.schemas import (
-    SourceFilePayload,
-    SourceSnapshotUploadRequest,
-    SourceSnapshotUploadResponse,
+    SourceSnapshotBatchResultItem,
+    SourceSnapshotBatchUploadRequest,
+    SourceSnapshotBatchUploadResponse,
+    SourceSnapshotUploadItem,
 )
 from app.features.threadline_project.models import ThreadlineIngestionKey
 from app.features.threadline_project.utils.hash_ingestion_key import (
@@ -37,79 +34,110 @@ class InvalidSourceSnapshotIngestionKeyError(RuntimeError):
     pass
 
 
+class SourceVersionConflictError(RuntimeError):
+    pass
+
+
 class SourceSnapshotService:
-    def __init__(
-        self,
-        db: AsyncSession,
-    ) -> None:
+    def __init__(self, db: AsyncSession) -> None:
         self.db = db
         self.repository = SourceIntelligenceRepository(db)
 
-    async def ingest_snapshot_metadata(
+    async def ingest_snapshot_metadata_batch(
         self,
         raw_ingestion_key: str,
-        payload: SourceSnapshotUploadRequest,
-    ) -> SourceSnapshotUploadResponse:
+        payload: SourceSnapshotBatchUploadRequest,
+    ) -> SourceSnapshotBatchUploadResponse:
+        """Persist a validated source batch atomically using set-based database work."""
         try:
             project_id = await self._resolve_project_id_for_ingestion_key(
                 raw_ingestion_key
             )
+            unique_items = self._deduplicate_batch_items(payload.snapshots)
+            source_version_keys = [item.source_version_key for item in unique_items]
+            snapshot_hashes = list(
+                dict.fromkeys(item.snapshot_hash for item in unique_items)
+            )
+            version_mappings = (
+                await self.repository.get_source_versions_by_project_and_keys(
+                    project_id=project_id,
+                    source_version_keys=source_version_keys,
+                )
+            )
+            snapshots = await self.repository.get_snapshots_by_project_and_hashes(
+                project_id=project_id,
+                snapshot_hashes=snapshot_hashes,
+            )
         except InvalidSourceSnapshotIngestionKeyError:
             raise
-        except SQLAlchemyError as exc:
+        except (SourceIntelligenceRepositoryError, SQLAlchemyError) as exc:
             await self.db.rollback()
             raise SourceSnapshotServiceError(
-                "Failed to ingest source snapshot"
+                "Failed to ingest source snapshots"
             ) from exc
 
+        mapping_by_key = {
+            mapping.source_version_key: mapping for mapping in version_mappings
+        }
+        snapshot_id_by_hash = {
+            snapshot.snapshot_hash: snapshot.id for snapshot in snapshots
+        }
+        result_by_key: dict[uuid.UUID, Literal["accepted", "existing"]] = {}
+        new_items_by_hash: dict[str, SourceSnapshotUploadItem] = {}
+        new_version_targets: dict[uuid.UUID, uuid.UUID] = {}
+
+        for item in unique_items:
+            mapping = mapping_by_key.get(item.source_version_key)
+            if mapping is not None:
+                if mapping.snapshot_hash != item.snapshot_hash:
+                    raise SourceVersionConflictError(
+                        "source_version_key is already mapped to a different snapshot hash"
+                    )
+                result_by_key[item.source_version_key] = "existing"
+                continue
+
+            snapshot_id = snapshot_id_by_hash.get(item.snapshot_hash)
+            if snapshot_id is None:
+                snapshot_id = uuid.uuid4()
+                snapshot_id_by_hash[item.snapshot_hash] = snapshot_id
+                new_items_by_hash[item.snapshot_hash] = item
+
+            new_version_targets[item.source_version_key] = snapshot_id
+            result_by_key[item.source_version_key] = "accepted"
+
+        batch_data = self._build_batch_persistence_data(
+            project_id=project_id,
+            new_items_by_hash=new_items_by_hash,
+            new_version_targets=new_version_targets,
+        )
         try:
-            existing_snapshot = await self.repository.get_snapshot_by_project_and_hash(
-                project_id=project_id,
-                snapshot_hash=payload.snapshot_hash,
-            )
-            if existing_snapshot is not None:
-                return self._build_upload_response(
-                    snapshot=existing_snapshot,
-                    project_id=project_id,
-                    payload=payload,
-                    status="existing",
-                )
-
-            snapshot = await self.repository.create_source_snapshot(
-                project_id=project_id,
-                snapshot_hash=payload.snapshot_hash,
-                head_commit=payload.head_commit,
-                is_dirty=payload.is_dirty,
-            )
-            file_data = self._build_file_create_data(payload.files)
-            await self.repository.create_files_with_children_for_snapshot(
-                source_snapshot_id=snapshot.id,
-                files=file_data,
-            )
-            await self.db.commit()
-
-            return self._build_upload_response(
-                snapshot=snapshot,
-                project_id=project_id,
-                payload=payload,
-                status="accepted",
-            )
+            if batch_data.has_writes:
+                await self.repository.persist_snapshot_batch(batch_data)
+                await self.db.commit()
         except SourceSnapshotConstraintError as exc:
-            return await self._handle_snapshot_constraint_error(
+            return await self._recover_batch_constraint_race(
                 exc=exc,
                 project_id=project_id,
                 payload=payload,
+                source_version_keys=source_version_keys,
+                snapshot_hashes=snapshot_hashes,
             )
-        except SourceIntelligenceRepositoryError as exc:
+        except (SourceIntelligenceRepositoryError, SQLAlchemyError) as exc:
             await self.db.rollback()
             raise SourceSnapshotServiceError(
-                "Failed to ingest source snapshot"
+                "Failed to ingest source snapshots"
             ) from exc
-        except SQLAlchemyError as exc:
-            await self.db.rollback()
-            raise SourceSnapshotServiceError(
-                "Failed to ingest source snapshot"
-            ) from exc
+
+        return SourceSnapshotBatchUploadResponse(
+            results=[
+                SourceSnapshotBatchResultItem(
+                    source_version_key=item.source_version_key,
+                    snapshot_hash=item.snapshot_hash,
+                    status=result_by_key[item.source_version_key],
+                )
+                for item in payload.snapshots
+            ]
+        )
 
     async def get_snapshot_by_project_id_and_hash(
         self,
@@ -123,7 +151,7 @@ class SourceSnapshotService:
             )
         except SourceIntelligenceRepositoryError as exc:
             raise SourceSnapshotServiceError(
-                "Failed to ingest source snapshot"
+                "Failed to retrieve source snapshot"
             ) from exc
 
     async def _resolve_project_id_for_ingestion_key(
@@ -138,104 +166,151 @@ class SourceSnapshotService:
         )
         result = await self.db.execute(query)
         project_id = result.scalar_one_or_none()
-
         if project_id is None:
             raise InvalidSourceSnapshotIngestionKeyError(
                 "Invalid or revoked source snapshot ingestion key"
             )
-
         return project_id
 
-    async def _handle_snapshot_constraint_error(
+    @staticmethod
+    def _deduplicate_batch_items(
+        items: list[SourceSnapshotUploadItem],
+    ) -> list[SourceSnapshotUploadItem]:
+        unique_items: list[SourceSnapshotUploadItem] = []
+        items_by_key: dict[uuid.UUID, SourceSnapshotUploadItem] = {}
+        for item in items:
+            existing = items_by_key.get(item.source_version_key)
+            if existing is None:
+                items_by_key[item.source_version_key] = item
+                unique_items.append(item)
+            elif existing.snapshot_hash != item.snapshot_hash:
+                raise SourceVersionConflictError(
+                    "source_version_key appears with different snapshot hashes"
+                )
+        return unique_items
+
+    @staticmethod
+    def _build_batch_persistence_data(
+        *,
+        project_id: uuid.UUID,
+        new_items_by_hash: dict[str, SourceSnapshotUploadItem],
+        new_version_targets: dict[uuid.UUID, uuid.UUID],
+    ) -> SourceSnapshotBatchPersistenceData:
+        snapshot_rows: list[dict] = []
+        file_rows: list[dict] = []
+        symbol_rows: list[dict] = []
+        route_rows: list[dict] = []
+
+        for snapshot_hash, item in new_items_by_hash.items():
+            snapshot_id = new_version_targets[item.source_version_key]
+            snapshot_rows.append(
+                {
+                    "id": snapshot_id,
+                    "project_id": project_id,
+                    "snapshot_hash": snapshot_hash,
+                    "head_commit": item.head_commit,
+                    "is_dirty": item.is_dirty,
+                }
+            )
+            for source_file in item.files:
+                source_file_id = uuid.uuid4()
+                file_rows.append(
+                    {
+                        "id": source_file_id,
+                        "source_snapshot_id": snapshot_id,
+                        "relative_path": source_file.relative_path,
+                        "file_hash": source_file.file_hash,
+                        "language": source_file.language,
+                        "parse_status": source_file.parse_status,
+                        "error": source_file.error,
+                    }
+                )
+                symbol_rows.extend(
+                    {
+                        "id": uuid.uuid4(),
+                        "source_file_id": source_file_id,
+                        "symbol_type": symbol.symbol_type,
+                        "name": symbol.name,
+                        "qualified_name": symbol.qualified_name,
+                        "start_line": symbol.start_line,
+                        "end_line": symbol.end_line,
+                    }
+                    for symbol in source_file.symbols
+                )
+                route_rows.extend(
+                    {
+                        "id": uuid.uuid4(),
+                        "source_file_id": source_file_id,
+                        "method": route.http_method,
+                        "path": route.route_path,
+                        "handler": route.handler_name,
+                        "start_line": route.start_line,
+                        "end_line": route.end_line,
+                    }
+                    for route in source_file.routes
+                )
+
+        return SourceSnapshotBatchPersistenceData(
+            snapshot_rows=snapshot_rows,
+            file_rows=file_rows,
+            symbol_rows=symbol_rows,
+            route_rows=route_rows,
+            source_version_rows=[
+                {
+                    "id": uuid.uuid4(),
+                    "project_id": project_id,
+                    "source_snapshot_id": snapshot_id,
+                    "source_version_key": source_version_key,
+                }
+                for source_version_key, snapshot_id in new_version_targets.items()
+            ],
+        )
+
+    async def _recover_batch_constraint_race(
         self,
+        *,
         exc: SourceSnapshotConstraintError,
         project_id: uuid.UUID,
-        payload: SourceSnapshotUploadRequest,
-    ) -> SourceSnapshotUploadResponse:
+        payload: SourceSnapshotBatchUploadRequest,
+        source_version_keys: list[uuid.UUID],
+        snapshot_hashes: list[str],
+    ) -> SourceSnapshotBatchUploadResponse:
         await self.db.rollback()
         try:
-            existing_snapshot = await self.repository.get_snapshot_by_project_and_hash(
+            mappings = await self.repository.get_source_versions_by_project_and_keys(
                 project_id=project_id,
-                snapshot_hash=payload.snapshot_hash,
+                source_version_keys=source_version_keys,
+            )
+            await self.repository.get_snapshots_by_project_and_hashes(
+                project_id=project_id,
+                snapshot_hashes=snapshot_hashes,
             )
         except SourceIntelligenceRepositoryError as lookup_exc:
             raise SourceSnapshotServiceError(
-                "Failed to ingest source snapshot"
+                "Failed to recover source snapshot batch"
             ) from lookup_exc
 
-        if existing_snapshot is not None:
-            return self._build_upload_response(
-                snapshot=existing_snapshot,
-                project_id=project_id,
-                payload=payload,
-                status="existing",
+        mapping_by_key = {mapping.source_version_key: mapping for mapping in mappings}
+        if len(mapping_by_key) != len(source_version_keys):
+            raise SourceSnapshotServiceError(
+                "Failed to ingest source snapshots"
+            ) from exc
+
+        results: list[SourceSnapshotBatchResultItem] = []
+        for item in payload.snapshots:
+            mapping = mapping_by_key[item.source_version_key]
+            if mapping.snapshot_hash != item.snapshot_hash:
+                raise SourceVersionConflictError(
+                    "source_version_key is already mapped to a different snapshot hash"
+                ) from exc
+            results.append(
+                SourceSnapshotBatchResultItem(
+                    source_version_key=item.source_version_key,
+                    snapshot_hash=item.snapshot_hash,
+                    status="existing",
+                )
             )
-
-        raise SourceSnapshotServiceError(
-            "Failed to ingest source snapshot"
-        ) from exc
-
-    @staticmethod
-    def _build_file_create_data(
-        files: list[SourceFilePayload],
-    ) -> list[SourceFileCreateData]:
-        return [
-            SourceFileCreateData(
-                relative_path=file_payload.relative_path,
-                file_hash=file_payload.file_hash,
-                language=file_payload.language,
-                parse_status=file_payload.parse_status,
-                error=file_payload.error,
-                symbols=[
-                    SourceSymbolCreateData(
-                        symbol_type=symbol.symbol_type,
-                        name=symbol.name,
-                        qualified_name=symbol.qualified_name,
-                        start_line=symbol.start_line,
-                        end_line=symbol.end_line,
-                    )
-                    for symbol in file_payload.symbols
-                ],
-                routes=[
-                    SourceRouteCreateData(
-                        method=route.http_method,
-                        path=route.route_path,
-                        handler=route.handler_name,
-                        start_line=route.start_line,
-                        end_line=route.end_line,
-                    )
-                    for route in file_payload.routes
-                ],
-            )
-            for file_payload in files
-        ]
-
-    @staticmethod
-    def _build_upload_response(
-        snapshot: SourceSnapshot,
-        project_id: uuid.UUID,
-        payload: SourceSnapshotUploadRequest,
-        status: Literal["accepted", "existing"],
-    ) -> SourceSnapshotUploadResponse:
-        file_count = len(payload.files)
-        symbol_count = sum(
-            len(file_payload.symbols)
-            for file_payload in payload.files
-        )
-        route_count = sum(
-            len(file_payload.routes)
-            for file_payload in payload.files
-        )
-
-        return SourceSnapshotUploadResponse(
-            snapshot_id=snapshot.id,
-            project_id=project_id,
-            snapshot_hash=payload.snapshot_hash,
-            status=status,
-            file_count=file_count,
-            symbol_count=symbol_count,
-            route_count=route_count,
-        )
+        return SourceSnapshotBatchUploadResponse(results=results)
 
 
 SourceIntelligenceService = SourceSnapshotService

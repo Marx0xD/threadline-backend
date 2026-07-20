@@ -1,7 +1,6 @@
 from typing import Annotated
 from uuid import UUID
-import json
-from fastapi import APIRouter, Header, HTTPException, Path, Response, status
+from fastapi import APIRouter, Header, HTTPException, Path, status
 
 from app.common.schemas import ApiResponse
 from app.features.source_intelligence.dependency.source_intellgence_dep import (
@@ -9,12 +8,13 @@ from app.features.source_intelligence.dependency.source_intellgence_dep import (
 )
 from app.features.source_intelligence.schemas import (
     SourceSnapshotResponse,
-    SourceSnapshotUploadRequest,
-    SourceSnapshotUploadResponse,
+    SourceSnapshotBatchUploadRequest,
+    SourceSnapshotBatchUploadResponse,
 )
 from app.features.source_intelligence.service import (
     InvalidSourceSnapshotIngestionKeyError,
     SourceSnapshotServiceError,
+    SourceVersionConflictError,
 )
 
 
@@ -53,21 +53,19 @@ async def get_source_intelligence_snapshot(
 
 @router.post(
     "/snapshots",
-    response_model=ApiResponse[SourceSnapshotUploadResponse],
-    status_code=status.HTTP_201_CREATED,
+    response_model=ApiResponse[SourceSnapshotBatchUploadResponse],
+    status_code=status.HTTP_200_OK,
 )
-async def ingest_source_snapshot(
-    payload: SourceSnapshotUploadRequest,
+async def ingest_source_snapshots(
+    payload: SourceSnapshotBatchUploadRequest,
     service: SourceIntelligenceServiceDep,
-    response: Response,
     ingestion_key: Annotated[
         str,
         Header(alias="X-Threadline-Ingestion-Key", min_length=1),
     ],
-) -> ApiResponse[SourceSnapshotUploadResponse]:
- 
+) -> ApiResponse[SourceSnapshotBatchUploadResponse]:
     try:
-        result = await service.ingest_snapshot_metadata(
+        result = await service.ingest_snapshot_metadata_batch(
             raw_ingestion_key=ingestion_key,
             payload=payload,
         )
@@ -76,13 +74,15 @@ async def ingest_source_snapshot(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or revoked source snapshot ingestion key",
         ) from exc
+    except SourceVersionConflictError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
     except SourceSnapshotServiceError as exc:
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail="Failed to ingest source snapshot",
         ) from exc
 
-    if result.status == "existing":
-        response.status_code = status.HTTP_200_OK
-
-    return ApiResponse(data=result, message="Source snapshot ingested")
+    return ApiResponse(data=result, message="Source snapshots ingested")

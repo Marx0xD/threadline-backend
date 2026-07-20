@@ -28,7 +28,7 @@ class FlowReconstructionService:
     async def persist_case(
         self,
         *,
-        project_id: str,
+        project_id: uuid.UUID,
         flow_id: str,
         service_name: str | None,
         environment: str | None,
@@ -77,7 +77,7 @@ class FlowReconstructionService:
     async def get_case_by_project_and_flow(
         self,
         *,
-        project_id: str,
+        project_id: uuid.UUID,
         flow_id: str,
     ) -> ReconstructedFlowCase | None:
         return await self.repository.get_case_by_project_and_flow(
@@ -88,7 +88,7 @@ class FlowReconstructionService:
     async def get_cases_by_project_and_flow_ids(
         self,
         *,
-        project_id: str,
+        project_id: uuid.UUID,
         flow_ids: list[str],
     ) -> list[ReconstructedFlowCase]:
         return await self.repository.get_cases_by_project_and_flow_ids(
@@ -99,7 +99,7 @@ class FlowReconstructionService:
     async def list_cases_by_project_id(
         self,
         *,
-        project_id: str,
+        project_id: uuid.UUID,
         limit: int = 50,
         offset: int = 0,
     ) -> list[ReconstructedFlowCase]:
@@ -132,7 +132,7 @@ class FlowReconstructionService:
     async def upsert_case(
         self,
         *,
-        project_id: str,
+        project_id: uuid.UUID,
         flow_id: str,
         values: dict[str, Any],
     ) -> ReconstructedFlowCase:
@@ -147,7 +147,7 @@ class FlowReconstructionService:
     async def delete_case(
         self,
         *,
-        project_id: str,
+        project_id: uuid.UUID,
         flow_id: str,
     ) -> bool:
         await self._start_write_transaction()
