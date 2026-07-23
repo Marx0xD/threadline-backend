@@ -156,7 +156,6 @@ async def get_or_reconstruct_many_flows(
         message=f"{len(response_cases)} flow case(s) fetched.",
     )
 
-
 @router.get(
     "/cases/projects/{project_id}/flows/{flow_id}",
     response_model=ApiResponse[ReconstructedFlowCaseResponse],
@@ -238,28 +237,4 @@ async def list_cases_by_project_id(
     return ApiResponse(
         data=response_cases,
         message=f"{len(response_cases)} flow case(s) fetched.",
-    )
-
-
-@router.get(
-    "/cases/flows/{flow_id}",
-    response_model=ApiResponse[ReconstructedFlowCaseResponse],
-    status_code=status.HTTP_200_OK,
-)
-async def get_case_by_flow_id(
-    flow_id: Annotated[str, Path(min_length=1)],
-    service: FlowReconstructionServiceDep,
-) -> ApiResponse[ReconstructedFlowCaseResponse] | JSONResponse:
-    case = await service.get_case_by_flow_id(flow_id=flow_id)
-    if case is None:
-        return JSONResponse(
-            status_code=status.HTTP_404_NOT_FOUND,
-            content=ApiErrorResponse(
-                message="No reconstructed case found for this flow.",
-            ).model_dump(mode="json"),
-        )
-
-    return ApiResponse(
-        data=ReconstructedFlowCaseResponse.model_validate(case),
-        message="Flow case fetched successfully.",
     )

@@ -136,6 +136,38 @@ async def test_get_case_by_project_and_flow_returns_matching_case(db_session):
 
 
 @pytest.mark.asyncio
+async def test_get_case_by_project_and_flow_isolates_shared_flow_ids(db_session):
+    repo = ReconstructedFlowCaseRepository(db_session)
+    project_a = await create_project(db_session, project_id="project_a")
+    project_b = await create_project(db_session, project_id="project_b")
+    case_a = await upsert_case(
+        db_session,
+        project_id=project_a.id,
+        flow_id="shared_flow",
+        evidence_hash="project_a_hash",
+    )
+    case_b = await upsert_case(
+        db_session,
+        project_id=project_b.id,
+        flow_id="shared_flow",
+        evidence_hash="project_b_hash",
+    )
+
+    result_a = await repo.get_case_by_project_and_flow(
+        project_id=project_a.id,
+        flow_id="shared_flow",
+    )
+    result_b = await repo.get_case_by_project_and_flow(
+        project_id=project_b.id,
+        flow_id="shared_flow",
+    )
+
+    assert result_a is not None and result_a.id == case_a.id
+    assert result_b is not None and result_b.id == case_b.id
+    assert result_a.project_id != result_b.project_id
+
+
+@pytest.mark.asyncio
 async def test_get_case_by_project_and_flow_returns_none_when_missing(db_session):
     repo = ReconstructedFlowCaseRepository(db_session)
     project = await create_project(db_session)
@@ -197,18 +229,6 @@ async def test_list_cases_by_project_id_returns_project_cases_with_limit_and_off
 
     assert len(results) == 2
     assert {case.project_id for case in results} == {project.id}
-
-
-@pytest.mark.asyncio
-async def test_get_case_by_flow_id_returns_first_matching_case(db_session):
-    repo = ReconstructedFlowCaseRepository(db_session)
-    project = await create_project(db_session)
-    await upsert_case(db_session, project_id=project.id, flow_id="flow_123")
-
-    result = await repo.get_case_by_flow_id(flow_id="flow_123")
-
-    assert result is not None
-    assert result.flow_id == "flow_123"
 
 
 @pytest.mark.asyncio

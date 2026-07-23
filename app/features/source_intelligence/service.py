@@ -3,7 +3,6 @@ from __future__ import annotations
 import uuid
 from typing import Literal
 
-from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -20,10 +19,7 @@ from app.features.source_intelligence.schemas import (
     SourceSnapshotBatchUploadResponse,
     SourceSnapshotUploadItem,
 )
-from app.features.threadline_project.models import ThreadlineIngestionKey
-from app.features.threadline_project.utils.hash_ingestion_key import (
-    generate_hash_ingestion_key,
-)
+from app.features.threadline_project.service import ThreadlineProjectService
 
 
 class SourceSnapshotServiceError(RuntimeError):
@@ -42,6 +38,7 @@ class SourceSnapshotService:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
         self.repository = SourceIntelligenceRepository(db)
+        self.project_service = ThreadlineProjectService(db)
 
     async def ingest_snapshot_metadata_batch(
         self,
@@ -69,6 +66,9 @@ class SourceSnapshotService:
                 snapshot_hashes=snapshot_hashes,
             )
         except InvalidSourceSnapshotIngestionKeyError:
+            raise
+        except SourceSnapshotServiceError:
+            await self.db.rollback()
             raise
         except (SourceIntelligenceRepositoryError, SQLAlchemyError) as exc:
             await self.db.rollback()
@@ -158,19 +158,20 @@ class SourceSnapshotService:
         self,
         raw_ingestion_key: str,
     ) -> uuid.UUID:
-        key_hash = generate_hash_ingestion_key(raw_ingestion_key)
-        query = (
-            select(ThreadlineIngestionKey.project_id_fk)
-            .where(ThreadlineIngestionKey.key_hash == key_hash)
-            .where(ThreadlineIngestionKey.revoked_at.is_(None))
-        )
-        result = await self.db.execute(query)
-        project_id = result.scalar_one_or_none()
-        if project_id is None:
+        try:
+            ingestion_key = await self.project_service.resolve_ingestion_key(
+                raw_ingestion_key
+            )
+        except (RuntimeError, SQLAlchemyError) as exc:
+            raise SourceSnapshotServiceError(
+                "Failed to resolve source snapshot ingestion key"
+            ) from exc
+
+        if ingestion_key is None:
             raise InvalidSourceSnapshotIngestionKeyError(
                 "Invalid or revoked source snapshot ingestion key"
             )
-        return project_id
+        return ingestion_key.project_id_fk
 
     @staticmethod
     def _deduplicate_batch_items(
@@ -281,24 +282,102 @@ class SourceSnapshotService:
                 project_id=project_id,
                 source_version_keys=source_version_keys,
             )
-            await self.repository.get_snapshots_by_project_and_hashes(
+            snapshots = await self.repository.get_snapshots_by_project_and_hashes(
                 project_id=project_id,
                 snapshot_hashes=snapshot_hashes,
             )
-        except SourceIntelligenceRepositoryError as lookup_exc:
+        except (SourceIntelligenceRepositoryError, SQLAlchemyError) as lookup_exc:
             raise SourceSnapshotServiceError(
                 "Failed to recover source snapshot batch"
             ) from lookup_exc
 
         mapping_by_key = {mapping.source_version_key: mapping for mapping in mappings}
-        if len(mapping_by_key) != len(source_version_keys):
-            raise SourceSnapshotServiceError(
-                "Failed to ingest source snapshots"
-            ) from exc
+        snapshot_id_by_hash = {
+            snapshot.snapshot_hash: snapshot.id for snapshot in snapshots
+        }
+        result_by_key: dict[uuid.UUID, Literal["accepted", "existing"]] = {}
+        missing_version_targets: dict[uuid.UUID, uuid.UUID] = {}
 
+        for item in self._deduplicate_batch_items(payload.snapshots):
+            mapping = mapping_by_key.get(item.source_version_key)
+            if mapping is not None:
+                if mapping.snapshot_hash != item.snapshot_hash:
+                    raise SourceVersionConflictError(
+                        "source_version_key is already mapped to a different "
+                        "snapshot hash"
+                    ) from exc
+                result_by_key[item.source_version_key] = "existing"
+                continue
+
+            snapshot_id = snapshot_id_by_hash.get(item.snapshot_hash)
+            if snapshot_id is None:
+                raise SourceSnapshotServiceError(
+                    "Failed to ingest source snapshots"
+                ) from exc
+
+            missing_version_targets[item.source_version_key] = snapshot_id
+            result_by_key[item.source_version_key] = "accepted"
+
+        if missing_version_targets:
+            recovery_data = self._build_batch_persistence_data(
+                project_id=project_id,
+                new_items_by_hash={},
+                new_version_targets=missing_version_targets,
+            )
+            try:
+                await self.repository.persist_snapshot_batch(recovery_data)
+                await self.db.commit()
+            except SourceSnapshotConstraintError as recovery_exc:
+                await self.db.rollback()
+                return await self._finalize_recovery_after_second_race(
+                    exc=recovery_exc,
+                    project_id=project_id,
+                    payload=payload,
+                    source_version_keys=source_version_keys,
+                )
+            except (SourceIntelligenceRepositoryError, SQLAlchemyError) as recovery_exc:
+                await self.db.rollback()
+                raise SourceSnapshotServiceError(
+                    "Failed to recover source snapshot batch"
+                ) from recovery_exc
+
+        return SourceSnapshotBatchUploadResponse(
+            results=[
+                SourceSnapshotBatchResultItem(
+                    source_version_key=item.source_version_key,
+                    snapshot_hash=item.snapshot_hash,
+                    status=result_by_key[item.source_version_key],
+                )
+                for item in payload.snapshots
+            ]
+        )
+
+    async def _finalize_recovery_after_second_race(
+        self,
+        *,
+        exc: SourceSnapshotConstraintError,
+        project_id: uuid.UUID,
+        payload: SourceSnapshotBatchUploadRequest,
+        source_version_keys: list[uuid.UUID],
+    ) -> SourceSnapshotBatchUploadResponse:
+        try:
+            mappings = await self.repository.get_source_versions_by_project_and_keys(
+                project_id=project_id,
+                source_version_keys=source_version_keys,
+            )
+        except (SourceIntelligenceRepositoryError, SQLAlchemyError) as lookup_exc:
+            raise SourceSnapshotServiceError(
+                "Failed to recover source snapshot batch"
+            ) from lookup_exc
+
+        mapping_by_key = {mapping.source_version_key: mapping for mapping in mappings}
         results: list[SourceSnapshotBatchResultItem] = []
         for item in payload.snapshots:
-            mapping = mapping_by_key[item.source_version_key]
+            mapping = mapping_by_key.get(item.source_version_key)
+            if mapping is None:
+                raise SourceSnapshotServiceError(
+                    "Failed to ingest source snapshots"
+                ) from exc
             if mapping.snapshot_hash != item.snapshot_hash:
                 raise SourceVersionConflictError(
                     "source_version_key is already mapped to a different snapshot hash"
@@ -310,6 +389,7 @@ class SourceSnapshotService:
                     status="existing",
                 )
             )
+
         return SourceSnapshotBatchUploadResponse(results=results)
 
 

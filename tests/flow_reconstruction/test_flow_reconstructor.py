@@ -15,16 +15,14 @@ PROJECT_ID = uuid.UUID("00000000-0000-0000-0000-000000000123")
 class FakeRuntimeEvidenceService:
     def __init__(self, events_by_flow_id: dict[str, list[object] | None]) -> None:
         self.events_by_flow_id = events_by_flow_id
-        self.get_events_by_flow_id_calls: list[dict[str, str]] = []
-
-    async def get_events_by_flow_id(self, *, flow_id: str):
-        self.get_events_by_flow_id_calls.append({"flow_id": flow_id})
-        return self.events_by_flow_id.get(flow_id)
+        self.get_events_by_flow_id_calls: list[dict[str, object]] = []
 
     async def get_events_by_project_and_flow_id(
         self, *, project_id: uuid.UUID, flow_id: str
     ):
-        self.get_events_by_flow_id_calls.append({"flow_id": flow_id})
+        self.get_events_by_flow_id_calls.append(
+            {"project_id": project_id, "flow_id": flow_id}
+        )
         return self.events_by_flow_id.get(flow_id)
 
 
@@ -141,7 +139,9 @@ async def test_reconstruct_flow_builds_case_values_and_upserts_case():
     assert result.flow_id == "flow_123"
     assert result.terminal_state == "completed"
     assert result.evidence_hash == "hash-flow_123"
-    assert runtime_service.get_events_by_flow_id_calls == [{"flow_id": "flow_123"}]
+    assert runtime_service.get_events_by_flow_id_calls == [
+        {"project_id": PROJECT_ID, "flow_id": "flow_123"}
+    ]
     assert builder.build_case_values_calls == [
         {
             "project_id": PROJECT_ID,
@@ -177,7 +177,9 @@ async def test_reconstruct_flow_raises_when_runtime_evidence_is_missing():
             flow_id="flow_123",
         )
 
-    assert runtime_service.get_events_by_flow_id_calls == [{"flow_id": "flow_123"}]
+    assert runtime_service.get_events_by_flow_id_calls == [
+        {"project_id": PROJECT_ID, "flow_id": "flow_123"}
+    ]
     assert builder.build_case_values_calls == []
     assert flow_case_service.upsert_case_calls == []
 
@@ -198,8 +200,8 @@ async def test_reconstruct_many_flows_reconstructs_sequentially():
 
     assert [case.flow_id for case in results] == ["flow_1", "flow_2"]
     assert runtime_service.get_events_by_flow_id_calls == [
-        {"flow_id": "flow_1"},
-        {"flow_id": "flow_2"},
+        {"project_id": PROJECT_ID, "flow_id": "flow_1"},
+        {"project_id": PROJECT_ID, "flow_id": "flow_2"},
     ]
     assert [call["flow_id"] for call in builder.build_case_values_calls] == [
         "flow_1",
@@ -253,7 +255,9 @@ async def test_get_or_reconstruct_flow_reconstructs_when_cache_misses():
             "flow_id": "flow_123",
         }
     ]
-    assert runtime_service.get_events_by_flow_id_calls == [{"flow_id": "flow_123"}]
+    assert runtime_service.get_events_by_flow_id_calls == [
+        {"project_id": PROJECT_ID, "flow_id": "flow_123"}
+    ]
     assert [call["flow_id"] for call in builder.build_case_values_calls] == [
         "flow_123"
     ]
@@ -287,8 +291,8 @@ async def test_get_or_reconstruct_many_flows_reconstructs_missing_and_preserves_
         }
     ]
     assert runtime_service.get_events_by_flow_id_calls == [
-        {"flow_id": "flow_1"},
-        {"flow_id": "flow_3"},
+        {"project_id": PROJECT_ID, "flow_id": "flow_1"},
+        {"project_id": PROJECT_ID, "flow_id": "flow_3"},
     ]
     assert [call["flow_id"] for call in builder.build_case_values_calls] == [
         "flow_1",

@@ -102,19 +102,6 @@ class ReconstructedFlowCaseRepository:
         result = await self.db.execute(query)
         return list(result.scalars().all())
 
-    async def get_case_by_flow_id(
-        self,
-        *,
-        flow_id: str,
-    ) -> ReconstructedFlowCase | None:
-        query = (
-            select(ReconstructedFlowCase)
-            .options(selectinload(ReconstructedFlowCase.project))
-            .where(ReconstructedFlowCase.flow_id == flow_id)
-        )
-        result = await self.db.execute(query)
-        return result.scalars().first()
-
     async def update_case(
         self,
         *,

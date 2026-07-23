@@ -109,13 +109,6 @@ class FlowReconstructionService:
             offset=offset,
         )
 
-    async def get_case_by_flow_id(
-        self,
-        *,
-        flow_id: str,
-    ) -> ReconstructedFlowCase | None:
-        return await self.repository.get_case_by_flow_id(flow_id=flow_id)
-
     async def update_case(
         self,
         *,

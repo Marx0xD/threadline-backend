@@ -135,10 +135,6 @@ class FakeFlowReconstructionService:
         self.calls.append(("list_cases_by_project_id", project_id, limit, offset))
         return self.cases
 
-    async def get_case_by_flow_id(self, *, flow_id: str):
-        self.calls.append(("get_case_by_flow_id", flow_id))
-        return self.case
-
 
 def test_flow_reconstruction_routes_have_response_contracts() -> None:
     assert (
@@ -204,15 +200,6 @@ def test_flow_reconstruction_routes_have_response_contracts() -> None:
         .annotation
         == list[ReconstructedFlowCaseResponse]
     )
-    assert (
-        route(
-            "/flow-reconstruction/cases/flows/{flow_id}",
-            "GET",
-        )
-        .response_model.model_fields["data"]
-        .annotation
-        == ReconstructedFlowCaseResponse
-    )
 
 
 def test_flow_reconstruction_routes_register_expected_methods() -> None:
@@ -249,7 +236,6 @@ def test_flow_reconstruction_routes_register_expected_methods() -> None:
             "POST",
         ),
         ("/flow-reconstruction/cases/projects/{project_id}", "GET"),
-        ("/flow-reconstruction/cases/flows/{flow_id}", "GET"),
     }
 
 
@@ -427,19 +413,7 @@ async def test_list_cases_by_project_id_returns_empty_list_success() -> None:
     assert service.calls == [("list_cases_by_project_id", "project_123", 50, 0)]
 
 
-@pytest.mark.asyncio
-async def test_get_case_by_flow_id_returns_404_when_missing() -> None:
-    service = FakeFlowReconstructionService()
-    service.case = None
+def test_unscoped_reconstructed_case_route_is_not_registered() -> None:
+    paths = {registered_route.path for registered_route in router.routes}
 
-    response = await router_module.get_case_by_flow_id(
-        flow_id="flow_123",
-        service=service,
-    )
-
-    assert response.status_code == 404
-    assert json_response_body(response) == {
-        "success": False,
-        "data": None,
-        "message": "No reconstructed case found for this flow.",
-    }
+    assert "/flow-reconstruction/cases/flows/{flow_id}" not in paths
