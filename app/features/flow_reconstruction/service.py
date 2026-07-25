@@ -48,6 +48,7 @@ class FlowReconstructionService:
         evidence_hash: str,
         case_file: dict[str, Any],
         case_metadata: dict[str, Any] | None = None,
+        source_version_key: uuid.UUID | None = None,
     ) -> ReconstructedFlowCase:
         await self._start_write_transaction()
         async with self.db.begin():
@@ -55,6 +56,7 @@ class FlowReconstructionService:
                 project_id=project_id,
                 flow_id=flow_id,
                 service_name=service_name,
+                source_version_key=source_version_key,
                 environment=environment,
                 terminal_state=terminal_state,
                 started_at=started_at,

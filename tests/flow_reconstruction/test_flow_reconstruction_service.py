@@ -177,6 +177,7 @@ class FakeReconstructedFlowCaseRepository:
 def make_case_values(**overrides):
     values = {
         "service_name": "orders-api",
+        "source_version_key": None,
         "environment": "test",
         "terminal_state": "completed",
         "started_at": datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC),

@@ -56,7 +56,10 @@ class ReconstructedFlowCase(Base):
         String(150),
         nullable=True,
     )
-
+    source_version_key: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=True,
+    )
     environment: Mapped[str | None] = mapped_column(
         String(80),
         nullable=True,

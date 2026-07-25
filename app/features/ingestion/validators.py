@@ -1,10 +1,9 @@
-
 from typing import Any, Literal, Mapping
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
 from app.features.ingestion.schemas import EventBatchRequest, ThreadlineEvent
-
 
 IssueSeverity = Literal["error", "warning"]
 
@@ -67,8 +66,41 @@ def validate_event_batch(batch: EventBatchRequest) -> ValidationResult:
     else:
         for index, event in enumerate(events):
             issues.extend(validate_single_event(event, index))
+        issues.extend(validate_source_version_consistency(events))
 
     return _result_from_issues(issues)
+
+
+def validate_source_version_consistency(
+    events: list[ThreadlineEvent],
+) -> list[ValidationIssue]:
+    issues: list[ValidationIssue] = []
+    expected_source_version_key: UUID | None = None
+
+    for index, event in enumerate(events):
+        source_version_key = getattr(event, "source_version_key", None)
+
+        # Missing values are handled by the surrounding schema/field contract.
+        if source_version_key is None:
+            continue
+
+        if expected_source_version_key is None:
+            expected_source_version_key = source_version_key
+            continue
+
+        if source_version_key != expected_source_version_key:
+            issues.append(
+                _event_issue(
+                    "inconsistent_source_version_key",
+                    "All events in a batch must use the same source_version_key.",
+                    "error",
+                    event,
+                    index,
+                    "source_version_key",
+                )
+            )
+
+    return issues
 
 
 def validate_single_event(event: ThreadlineEvent, index: int) -> list[ValidationIssue]:
@@ -80,6 +112,7 @@ def validate_single_event(event: ThreadlineEvent, index: int) -> list[Validation
     issues.extend(validate_otel_event(event, index))
     issues.extend(validate_parent_child_fields(event, index))
     issues.extend(validate_status(event, index))
+
     return issues
 
 
@@ -240,7 +273,9 @@ def validate_db_event(event: ThreadlineEvent, index: int) -> list[ValidationIssu
     database = getattr(event, "database", None)
 
     if event_kind == "db.query.events_dropped":
-        if database is None and not _mapping_has_details(getattr(event, "metadata", None)):
+        if database is None and not _mapping_has_details(
+            getattr(event, "metadata", None)
+        ):
             issues.append(
                 _event_issue(
                     "missing_db_dropped_details",
@@ -264,7 +299,10 @@ def validate_db_event(event: ThreadlineEvent, index: int) -> list[ValidationIssu
             )
         ]
 
-    if event_kind == "db.summary.completed" and getattr(database, "summary", None) is None:
+    if (
+        event_kind == "db.summary.completed"
+        and getattr(database, "summary", None) is None
+    ):
         issues.append(
             _event_issue(
                 "missing_database_summary",
@@ -276,9 +314,10 @@ def validate_db_event(event: ThreadlineEvent, index: int) -> list[ValidationIssu
             )
         )
 
-    if event_kind in {"db.scope.completed", "db.scope.failed"} and getattr(
-        database, "scope", None
-    ) is None:
+    if (
+        event_kind in {"db.scope.completed", "db.scope.failed"}
+        and getattr(database, "scope", None) is None
+    ):
         issues.append(
             _event_issue(
                 "missing_database_scope",
@@ -290,11 +329,15 @@ def validate_db_event(event: ThreadlineEvent, index: int) -> list[ValidationIssu
             )
         )
 
-    if event_kind in {
-        "db.query.started",
-        "db.query.completed",
-        "db.query.failed",
-    } and getattr(database, "query", None) is None:
+    if (
+        event_kind
+        in {
+            "db.query.started",
+            "db.query.completed",
+            "db.query.failed",
+        }
+        and getattr(database, "query", None) is None
+    ):
         issues.append(
             _event_issue(
                 "missing_database_query",

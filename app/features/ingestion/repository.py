@@ -92,4 +92,5 @@ class IngestionRepository:
             classified_event=extracted_event.classified_event,
             indexed_fields=extracted_event.indexed_fields,
             metadata_json=extracted_event.metadata_json,
+            source_version_key=extracted_event.source_version_key,
         )

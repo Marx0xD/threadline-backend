@@ -149,10 +149,17 @@ def _runtime_event(
     event_id: str,
     has_error: bool,
     minute: int,
+    source_version_key: UUID | None = None,
+    flow_id: str = "shared-flow",
+    correlation_id: str = "shared-correlation",
+    received_at: datetime | None = None,
+    event_uuid: UUID | None = None,
 ) -> RawRuntimeEvent:
     return RawRuntimeEvent(
+        id=event_uuid or uuid4(),
         sdk_name="threadline-python",
         sdk_version="1.0",
+        received_at=received_at or datetime(2026, 1, 1, 1, minute, tzinfo=UTC),
         event_id=event_id,
         event_kind="http.server",
         status="error" if has_error else "ok",
@@ -160,8 +167,8 @@ def _runtime_event(
         event_phase="completed",
         service_name="orders-api",
         environment="test",
-        flow_id="shared-flow",
-        correlation_id="shared-correlation",
+        flow_id=flow_id,
+        correlation_id=correlation_id,
         event_timestamp=datetime(2026, 1, 1, 0, minute, tzinfo=UTC),
         has_error=has_error,
         is_terminal=True,
@@ -169,7 +176,117 @@ def _runtime_event(
         indexed_fields={},
         metadata_json={},
         project_id=project_id,
+        source_version_key=source_version_key,
     )
+
+
+@pytest.mark.asyncio
+async def test_recent_flow_uses_source_version_key_from_latest_event(
+    db_session,
+) -> None:
+    project = ThreadlineProject(
+        project_name="Latest source version project",
+        project_id=f"latest-source-version-{uuid4()}",
+    )
+    db_session.add(project)
+    await db_session.flush()
+    key_a = uuid4()
+    key_b = uuid4()
+    db_session.add_all(
+        [
+            _runtime_event(
+                project_id=project.id,
+                event_id=f"earlier-{uuid4()}",
+                has_error=True,
+                minute=1,
+                source_version_key=key_a,
+                flow_id="latest-source-version-flow",
+            ),
+            _runtime_event(
+                project_id=project.id,
+                event_id=f"later-{uuid4()}",
+                has_error=False,
+                minute=2,
+                source_version_key=key_b,
+                flow_id="latest-source-version-flow",
+            ),
+        ]
+    )
+    await db_session.flush()
+
+    rows = await RuntimeEvidenceRepository(db_session).recent_flows_by_project_id(
+        project_id=project.id
+    )
+
+    assert len(rows) == 1
+    assert rows[0]["flow_id"] == "latest-source-version-flow"
+    assert rows[0]["event_count"] == 2
+    assert rows[0]["started_at"] == datetime(2026, 1, 1, 0, 1, tzinfo=UTC)
+    assert rows[0]["last_event_at"] == datetime(2026, 1, 1, 0, 2, tzinfo=UTC)
+    assert rows[0]["has_error"] is True
+    assert rows[0]["is_terminal"] is True
+    assert rows[0]["source_version_key"] == key_b
+
+
+@pytest.mark.asyncio
+async def test_recent_flow_source_version_key_uses_received_at_then_id_ties(
+    db_session,
+) -> None:
+    project = ThreadlineProject(
+        project_name="Latest source version tie project",
+        project_id=f"latest-source-version-tie-{uuid4()}",
+    )
+    db_session.add(project)
+    await db_session.flush()
+    event_timestamp_minute = 5
+    earlier_received_key = uuid4()
+    lower_id_key = uuid4()
+    higher_id_key = uuid4()
+    lower_id = UUID(int=1)
+    higher_id = UUID(int=2)
+    later_received_at = datetime(2026, 1, 1, 2, 0, tzinfo=UTC)
+    db_session.add_all(
+        [
+            _runtime_event(
+                project_id=project.id,
+                event_id=f"earlier-received-{uuid4()}",
+                has_error=False,
+                minute=event_timestamp_minute,
+                source_version_key=earlier_received_key,
+                flow_id="tie-flow",
+                received_at=datetime(2026, 1, 1, 1, 0, tzinfo=UTC),
+            ),
+            _runtime_event(
+                project_id=project.id,
+                event_id=f"lower-id-{uuid4()}",
+                has_error=False,
+                minute=event_timestamp_minute,
+                source_version_key=lower_id_key,
+                flow_id="tie-flow",
+                received_at=later_received_at,
+                event_uuid=lower_id,
+            ),
+            _runtime_event(
+                project_id=project.id,
+                event_id=f"higher-id-{uuid4()}",
+                has_error=False,
+                minute=event_timestamp_minute,
+                source_version_key=higher_id_key,
+                flow_id="tie-flow",
+                received_at=later_received_at,
+                event_uuid=higher_id,
+            ),
+        ]
+    )
+    await db_session.flush()
+
+    rows = await RuntimeEvidenceRepository(db_session).recent_flows_by_project_id(
+        project_id=project.id
+    )
+
+    assert len(rows) == 1
+    assert rows[0]["event_count"] == 3
+    assert rows[0]["source_version_key"] == higher_id_key
 
 
 @pytest.mark.asyncio
@@ -186,24 +303,29 @@ async def test_project_scoped_queries_isolate_shared_flow_and_correlation_ids(
     )
     db_session.add_all([project_a, project_b])
     await db_session.flush()
+    project_a_key = uuid4()
+    project_b_key = uuid4()
 
     event_a_1 = _runtime_event(
         project_id=project_a.id,
         event_id=f"event-a-1-{uuid4()}",
         has_error=False,
         minute=1,
+        source_version_key=project_a_key,
     )
     event_a_2 = _runtime_event(
         project_id=project_a.id,
         event_id=f"event-a-2-{uuid4()}",
         has_error=True,
         minute=2,
+        source_version_key=project_a_key,
     )
     event_b = _runtime_event(
         project_id=project_b.id,
         event_id=f"event-b-{uuid4()}",
         has_error=True,
         minute=3,
+        source_version_key=project_b_key,
     )
     db_session.add_all([event_a_1, event_a_2, event_b])
     await db_session.flush()
@@ -232,12 +354,31 @@ async def test_project_scoped_queries_isolate_shared_flow_and_correlation_ids(
     )
 
     assert [event.id for event in project_a_flow] == [event_a_1.id, event_a_2.id]
+    assert {event.source_version_key for event in project_a_flow} == {
+        project_a_key
+    }
     assert [event.id for event in project_b_flow] == [event_b.id]
+    assert [event.source_version_key for event in project_b_flow] == [project_b_key]
     assert [event.id for event in project_a_correlation] == [
         event_a_1.id,
         event_a_2.id,
     ]
+    assert {event.source_version_key for event in project_a_correlation} == {
+        project_a_key
+    }
     assert [event.id for event in project_a_errors] == [event_a_2.id]
+    assert [event.source_version_key for event in project_a_errors] == [
+        project_a_key
+    ]
     assert len(project_a_recent) == 1
     assert project_a_recent[0]["flow_id"] == "shared-flow"
     assert project_a_recent[0]["event_count"] == 2
+    assert project_a_recent[0]["source_version_key"] == project_a_key
+    assert project_b_key not in {
+        event.source_version_key
+        for event in [
+            *project_a_flow,
+            *project_a_correlation,
+            *project_a_errors,
+        ]
+    }

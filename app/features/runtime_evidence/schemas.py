@@ -1,4 +1,3 @@
-
 # app/features/runtime_evidence/schemas.py
 
 from datetime import datetime
@@ -17,6 +16,7 @@ class RuntimeEvidenceFlowSummary(BaseModel):
     event_count: int
     has_error: bool
     is_terminal: bool
+    source_version_key: UUID | None = None
 
 
 class RuntimeEvidenceItem(BaseModel):
@@ -76,3 +76,4 @@ class RuntimeEvidenceItem(BaseModel):
     classified_event: dict[str, Any] | None = None
     indexed_fields: dict[str, Any]
     metadata_json: dict[str, Any]
+    source_version_key: UUID | None = None

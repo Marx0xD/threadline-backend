@@ -119,6 +119,9 @@ class RawRuntimeEvent(Base):
         nullable=True,
         index=True,
     )
+    source_version_key: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
 
     __table_args__ = (
         UniqueConstraint("event_id", name="uq_raw_runtime_events_event_id"),

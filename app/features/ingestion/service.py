@@ -56,11 +56,6 @@ class IngestionService:
             sdk_version=payload.sdk_version,
         )
 
-        print(
-            f"Extracted {extracted_events} event(s) "
-            f"from {received_count} received event(s)."
-        )
-
         try:
             async with self.db.begin():
                 await self.repository.save_events(

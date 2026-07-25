@@ -30,6 +30,7 @@ class FlowCaseBuilder:
 
         return {
             "service_name": request["service_name"],
+            "source_version_key": self._derive_source_version_key(ordered_events),
             "environment": request["environment"],
             "terminal_state": self._derive_terminal_state(ordered_events),
             "started_at": request["started_at"],
@@ -508,3 +509,12 @@ class FlowCaseBuilder:
             )
 
         return next(iter(parent_operation_ids))
+
+    def _derive_source_version_key(
+        self,
+        events: list[RawRuntimeEvent],
+    ) -> uuid.UUID | None:
+        if not events:
+            return None
+
+        return events[-1].source_version_key

@@ -1,7 +1,7 @@
 import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.responses import JSONResponse
@@ -13,12 +13,13 @@ from app.features.flow_reconstruction.router import router
 from app.features.flow_reconstruction.schemas import ReconstructedFlowCaseResponse
 
 
-def make_case(flow_id="flow_123"):
+def make_case(flow_id="flow_123", source_version_key=None):
     return SimpleNamespace(
         id=UUID("00000000-0000-0000-0000-000000000001"),
         project_id="project_123",
         flow_id=flow_id,
         service_name="orders-api",
+        source_version_key=source_version_key,
         environment="test",
         terminal_state="completed",
         started_at=datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC),
@@ -242,6 +243,8 @@ def test_flow_reconstruction_routes_register_expected_methods() -> None:
 @pytest.mark.asyncio
 async def test_reconstruct_flow_returns_api_response_with_response_schema() -> None:
     reconstructor = FakeReconstructor()
+    source_version_key = uuid4()
+    reconstructor.case = make_case(source_version_key=source_version_key)
 
     response = await router_module.reconstruct_flow(
         project_id="project_123",
@@ -251,6 +254,7 @@ async def test_reconstruct_flow_returns_api_response_with_response_schema() -> N
 
     assert response.message == "Flow reconstructed successfully."
     assert response.data.flow_id == "flow_123"
+    assert response.data.source_version_key == source_version_key
     assert isinstance(response.data, ReconstructedFlowCaseResponse)
     assert reconstructor.calls == [
         ("reconstruct_flow", "project_123", "flow_123")

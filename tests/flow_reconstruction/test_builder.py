@@ -306,6 +306,7 @@ def test_build_case_values_serializes_case_file_datetimes_to_iso_strings() -> No
 
     assert case_values["started_at"] == BASE_TIMESTAMP
     assert case_values["completed_at"] == completed_timestamp
+    assert case_values["source_version_key"] is None
 
     case_file = case_values["case_file"]
     assert case_file["case"]["project_id"] == "00000000-0000-0000-0000-000000000123"

@@ -36,11 +36,13 @@ class ReconstructedFlowCaseRepository:
         evidence_hash: str,
         case_file: dict[str, Any],
         case_metadata: dict[str, Any] | None = None,
+        source_version_key: uuid.UUID | None = None,
     ) -> ReconstructedFlowCase:
         flow_case = ReconstructedFlowCase(
             project_id=project_id,
             flow_id=flow_id,
             service_name=service_name,
+            source_version_key=source_version_key,
             environment=environment,
             terminal_state=terminal_state,
             started_at=started_at,
@@ -115,6 +117,7 @@ class ReconstructedFlowCaseRepository:
             return None
         allowed_fields = {
             "service_name",
+            "source_version_key",
             "environment",
             "terminal_state",
             "started_at",
@@ -154,6 +157,7 @@ class ReconstructedFlowCaseRepository:
     ) -> ReconstructedFlowCase:
         allowed_fields = {
             "service_name",
+            "source_version_key",
             "environment",
             "terminal_state",
             "started_at",

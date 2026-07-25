@@ -10,6 +10,7 @@ from app.features.threadline_project.models import ThreadlineProject
 def make_case_values(**overrides):
     values = {
         "service_name": "orders-api",
+        "source_version_key": None,
         "environment": "test",
         "terminal_state": "completed",
         "started_at": datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC),
@@ -103,6 +104,63 @@ async def test_upsert_case(db_session):
     assert updated_case.terminal_state == "completed"
     assert updated_case.evidence_hash == "evidence_hash_new"
     assert updated_case.http_status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_upsert_and_read_preserve_source_version_key_and_null(db_session):
+    repo = ReconstructedFlowCaseRepository(db_session)
+    project = await create_project(db_session)
+    source_version_key = uuid.uuid4()
+
+    created_case = await repo.upsert_case(
+        project_id=project.id,
+        flow_id="flow_source_version",
+        values=make_case_values(source_version_key=source_version_key),
+    )
+    stored_case = await repo.get_case_by_project_and_flow(
+        project_id=project.id,
+        flow_id="flow_source_version",
+    )
+
+    assert created_case.source_version_key == source_version_key
+    assert stored_case is not None
+    assert stored_case.source_version_key == source_version_key
+
+    updated_case = await repo.upsert_case(
+        project_id=project.id,
+        flow_id="flow_source_version",
+        values=make_case_values(source_version_key=None),
+    )
+    stored_null_case = await repo.get_case_by_project_and_flow(
+        project_id=project.id,
+        flow_id="flow_source_version",
+    )
+
+    assert updated_case.id == created_case.id
+    assert updated_case.source_version_key is None
+    assert stored_null_case is not None
+    assert stored_null_case.source_version_key is None
+
+
+@pytest.mark.asyncio
+async def test_persist_case_preserves_source_version_key(db_session):
+    repo = ReconstructedFlowCaseRepository(db_session)
+    project = await create_project(db_session)
+    source_version_key = uuid.uuid4()
+
+    created_case = await repo.persist_case(
+        project_id=project.id,
+        flow_id="flow_persist_source_version",
+        **make_case_values(source_version_key=source_version_key),
+    )
+    stored_case = await repo.get_case_by_project_and_flow(
+        project_id=project.id,
+        flow_id="flow_persist_source_version",
+    )
+
+    assert created_case.source_version_key == source_version_key
+    assert stored_case is not None
+    assert stored_case.source_version_key == source_version_key
 
 
 @pytest.mark.asyncio
@@ -240,6 +298,7 @@ async def test_update_case_updates_allowed_fields(db_session):
         project_id=project.id,
         flow_id="flow_123",
     )
+    source_version_key = uuid.uuid4()
 
     updated_case = await repo.update_case(
         case_id=flow_case.id,
@@ -248,6 +307,7 @@ async def test_update_case_updates_allowed_fields(db_session):
             "has_error": True,
             "error_count": 1,
             "evidence_hash": "updated_hash",
+            "source_version_key": source_version_key,
         },
     )
 
@@ -257,6 +317,7 @@ async def test_update_case_updates_allowed_fields(db_session):
     assert updated_case.has_error is True
     assert updated_case.error_count == 1
     assert updated_case.evidence_hash == "updated_hash"
+    assert updated_case.source_version_key == source_version_key
 
 
 @pytest.mark.asyncio

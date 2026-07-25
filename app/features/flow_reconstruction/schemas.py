@@ -37,6 +37,7 @@ class ReconstructedFlowCaseResponse(BaseModel):
     flow_id: str
 
     service_name: str | None
+    source_version_key: uuid.UUID | None = None
     environment: str | None
 
     terminal_state: TerminalState
