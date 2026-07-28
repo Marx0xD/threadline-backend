@@ -384,3 +384,27 @@ class SourceIntelligenceRepository:
             raise SourceIntelligenceRepositoryError(
                 "Failed to create source files and metadata"
             ) from exc
+
+    async def get_snapshot_by_project_and_source_version_key(
+        self,
+        *,
+        project_id: uuid.UUID,
+        source_version_key: uuid.UUID,
+    ) -> SourceSnapshot | None:
+        try:
+            query = (
+                select(SourceSnapshot)
+                .join(SourceVersion)
+                .where(
+                    SourceVersion.source_version_key == source_version_key,
+                    SourceVersion.project_id == project_id,
+                    SourceSnapshot.project_id == project_id,
+                )
+            )
+            result = await self.db.execute(query)
+            return result.scalar_one_or_none()
+        except SQLAlchemyError as exc:
+            raise RuntimeError(
+                f"Failed to fetch snapshots  for project_id={project_id} "
+                f"and key={source_version_key}"
+            ) from exc

@@ -6,6 +6,7 @@ from pathlib import PurePosixPath
 from typing import Literal
 from uuid import UUID
 
+from features.source_intelligence.models import SourceSnapshot
 from pydantic import (
     AliasChoices,
     BaseModel,
@@ -246,3 +247,14 @@ class SourceSnapshotResponse(SourceResponseBase):
     is_dirty: bool
     created_at: datetime
     source_files: list[SourceFileResponse]
+
+
+class SnapshotResolution(SourceResponseBase):
+    status: Literal[
+        "missing_key",
+        "waiting_snapshot",
+        "resolved",
+        "conflict",
+    ]
+    source_version_key: UUID | None
+    snapshot: SourceSnapshot | None

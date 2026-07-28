@@ -14,6 +14,7 @@ from app.features.source_intelligence.repository import (
     SourceSnapshotConstraintError,
 )
 from app.features.source_intelligence.schemas import (
+    SnapshotResolution,
     SourceSnapshotBatchResultItem,
     SourceSnapshotBatchUploadRequest,
     SourceSnapshotBatchUploadResponse,
@@ -391,6 +392,44 @@ class SourceSnapshotService:
             )
 
         return SourceSnapshotBatchUploadResponse(results=results)
+
+    async def resolve_snapshot_by_source_version(
+        self,
+        *,
+        project_id: uuid.UUID,
+        source_version_key: uuid.UUID | None,
+    ) -> SnapshotResolution:
+
+        if source_version_key is None:
+            return SnapshotResolution(
+                status="missing_key",
+                source_version_key=None,
+                snapshot=None,
+            )
+
+        snapshot = await self.repository.get_snapshot_by_project_and_source_version_key(
+            project_id=project_id,
+            source_version_key=source_version_key,
+        )
+
+        if snapshot is None:
+            return SnapshotResolution(
+                status="waiting_snapshot",
+                source_version_key=source_version_key,
+                snapshot=None,
+            )
+        if snapshot.project_id != project_id:
+            return SnapshotResolution(
+                status="conflict",
+                source_version_key=source_version_key,
+                snapshot=None,
+            )
+
+        return SnapshotResolution(
+            status="resolved",
+            source_version_key=source_version_key,
+            snapshot=snapshot,
+        )
 
 
 SourceIntelligenceService = SourceSnapshotService

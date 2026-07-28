@@ -1,5 +1,6 @@
 from typing import Annotated
 from uuid import UUID
+
 from fastapi import APIRouter, Header, HTTPException, Path, status
 
 from app.common.schemas import ApiResponse
@@ -7,16 +8,15 @@ from app.features.source_intelligence.dependency.source_intellgence_dep import (
     SourceIntelligenceServiceDep,
 )
 from app.features.source_intelligence.schemas import (
-    SourceSnapshotResponse,
     SourceSnapshotBatchUploadRequest,
     SourceSnapshotBatchUploadResponse,
+    SourceSnapshotResponse,
 )
 from app.features.source_intelligence.service import (
     InvalidSourceSnapshotIngestionKeyError,
     SourceSnapshotServiceError,
     SourceVersionConflictError,
 )
-
 
 router = APIRouter(prefix="/source-intelligence", tags=["Source Intelligence"])
 

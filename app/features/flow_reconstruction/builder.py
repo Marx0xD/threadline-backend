@@ -1,10 +1,24 @@
 import hashlib
 import json
 import uuid
+from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Any
+from typing import Any, Literal
 
 from app.features.ingestion.models import RawRuntimeEvent
+
+SourceVersionSelectionRule = Literal[
+    "terminal_keyed_event",
+    "latest_keyed_event",
+    "no_keyed_event",
+]
+
+
+@dataclass(frozen=True)
+class SourceVersionSelection:
+    source_version_key: uuid.UUID | None
+    source_event_id: str | None
+    selection_rule: SourceVersionSelectionRule
 
 
 class FlowCaseBuilder:
@@ -16,11 +30,15 @@ class FlowCaseBuilder:
         events: list[RawRuntimeEvent],
     ) -> dict[str, Any]:
         ordered_events = self._order_events(events)
+        source_version = self._select_source_version(
+            ordered_events=ordered_events,
+        )
 
         case_file = self._build_case_file(
             project_id=project_id,
             flow_id=flow_id,
             events=ordered_events,
+            source_version=source_version,
         )
 
         request = case_file["request"]
@@ -30,7 +48,7 @@ class FlowCaseBuilder:
 
         return {
             "service_name": request["service_name"],
-            "source_version_key": self._derive_source_version_key(ordered_events),
+            "source_version_key": source_version.source_version_key,
             "environment": request["environment"],
             "terminal_state": self._derive_terminal_state(ordered_events),
             "started_at": request["started_at"],
@@ -77,6 +95,7 @@ class FlowCaseBuilder:
         project_id: uuid.UUID,
         flow_id: str,
         events: list[RawRuntimeEvent],
+        source_version: SourceVersionSelection,
     ) -> dict[str, Any]:
         ordered_events = self._order_events(events)
 
@@ -85,6 +104,11 @@ class FlowCaseBuilder:
                 "project_id": project_id,
                 "flow_id": flow_id,
                 "reconstruction_version": 1,
+            },
+            "source_version": {
+                "source_version_key": source_version.source_version_key,
+                "source_event_id": source_version.source_event_id,
+                "selection_rule": source_version.selection_rule,
             },
             "request": self._build_request_summary(ordered_events),
             "timeline": self._build_timeline(ordered_events),
@@ -510,11 +534,37 @@ class FlowCaseBuilder:
 
         return next(iter(parent_operation_ids))
 
-    def _derive_source_version_key(
+    def _select_source_version(
         self,
-        events: list[RawRuntimeEvent],
-    ) -> uuid.UUID | None:
-        if not events:
-            return None
+        *,
+        ordered_events: list[RawRuntimeEvent],
+    ) -> SourceVersionSelection:
+        """
+        Select the source version deterministically.
 
-        return events[-1].source_version_key
+        Rules:
+        1. Latest keyed terminal event wins.
+        2. Otherwise, latest keyed event wins.
+        3. Otherwise, no source version is selected.
+        """
+        for event in reversed(ordered_events):
+            if event.is_terminal is True and event.source_version_key is not None:
+                return SourceVersionSelection(
+                    source_version_key=event.source_version_key,
+                    source_event_id=event.event_id,
+                    selection_rule="terminal_keyed_event",
+                )
+
+        for event in reversed(ordered_events):
+            if event.source_version_key is not None:
+                return SourceVersionSelection(
+                    source_version_key=event.source_version_key,
+                    source_event_id=event.event_id,
+                    selection_rule="latest_keyed_event",
+                )
+
+        return SourceVersionSelection(
+            source_version_key=None,
+            source_event_id=None,
+            selection_rule="no_keyed_event",
+        )
