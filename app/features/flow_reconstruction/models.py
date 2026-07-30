@@ -21,6 +21,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database.base import Base
 
 if TYPE_CHECKING:
+    from app.features.source_linking.models import SourceLink
     from app.features.threadline_project.models import ThreadlineProject
 
 
@@ -41,6 +42,12 @@ class ReconstructedFlowCase(Base):
 
     project: Mapped["ThreadlineProject"] = relationship(
         back_populates="reconstructed_flow_cases",
+    )
+
+    source_link: Mapped["SourceLink | None"] = relationship(
+        back_populates="reconstructed_flow_case",
+        uselist=False,
+        passive_deletes=True,
     )
 
     @property

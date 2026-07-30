@@ -1,5 +1,6 @@
 import uuid
 from datetime import datetime, timezone
+from typing import TYPE_CHECKING
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
@@ -7,6 +8,9 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
 from app.features.threadline_project.models import ThreadlineProject
+
+if TYPE_CHECKING:
+    from app.features.source_linking.models import SourceLink
 
 
 def utc_now() -> datetime:
@@ -41,6 +45,11 @@ class SourceSnapshot(Base):
         back_populates="source_snapshot",
         cascade="all, delete-orphan",
     )
+    source_links: Mapped[list["SourceLink"]] = relationship(
+        back_populates="source_snapshot",
+        passive_deletes=True,
+    )
+
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utc_now,
@@ -87,6 +96,10 @@ class SourceFile(Base):
         back_populates="source_file",
         cascade="all, delete-orphan",
     )
+    matched_source_links: Mapped[list["SourceLink"]] = relationship(
+        back_populates="matched_source_file",
+    )
+
     __table_args__ = (
         UniqueConstraint(
             "source_snapshot_id",
@@ -114,6 +127,9 @@ class SourceSymbol(Base):
     )
 
     source_file: Mapped["SourceFile"] = relationship(back_populates="source_symbols")
+    matched_source_links: Mapped[list["SourceLink"]] = relationship(
+        back_populates="matched_source_symbol",
+    )
 
 
 class SourceRoute(Base):
@@ -139,6 +155,9 @@ class SourceRoute(Base):
 
     source_file: Mapped["SourceFile"] = relationship(
         back_populates="source_routes",
+    )
+    matched_source_links: Mapped[list["SourceLink"]] = relationship(
+        back_populates="matched_source_route",
     )
 
 
@@ -168,7 +187,9 @@ class SourceVersion(Base):
         nullable=False,
     )
 
-    project: Mapped["ThreadlineProject"] = relationship(back_populates="source_versions")
+    project: Mapped["ThreadlineProject"] = relationship(
+        back_populates="source_versions"
+    )
     source_snapshot: Mapped["SourceSnapshot"] = relationship(
         back_populates="source_versions",
     )

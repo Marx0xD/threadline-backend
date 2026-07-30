@@ -11,6 +11,7 @@ from app.database.base import Base
 if TYPE_CHECKING:
     from app.features.flow_reconstruction.models import ReconstructedFlowCase
     from app.features.source_intelligence.models import SourceSnapshot, SourceVersion
+    from app.features.source_linking.models import SourceLink
 
 
 def utc_now() -> datetime:
@@ -39,6 +40,11 @@ class ThreadlineProject(Base):
     reconstructed_flow_cases: Mapped[list["ReconstructedFlowCase"]] = relationship(
         back_populates="project",
         cascade="all, delete-orphan",
+    )
+
+    source_links: Mapped[list["SourceLink"]] = relationship(
+        back_populates="project",
+        passive_deletes=True,
     )
 
     project_name: Mapped[str] = mapped_column(
