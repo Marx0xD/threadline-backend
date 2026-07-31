@@ -6,7 +6,7 @@ from pathlib import PurePosixPath
 from typing import Literal
 from uuid import UUID
 
-from features.source_intelligence.models import SourceSnapshot
+from app.features.source_intelligence.models import SourceSnapshot
 from pydantic import (
     AliasChoices,
     BaseModel,
@@ -250,6 +250,11 @@ class SourceSnapshotResponse(SourceResponseBase):
 
 
 class SnapshotResolution(SourceResponseBase):
+    model_config = ConfigDict(
+        from_attributes=True,
+        arbitrary_types_allowed=True,
+    )
+
     status: Literal[
         "missing_key",
         "waiting_snapshot",
