@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from typing import Literal
 
 from sqlalchemy.exc import SQLAlchemyError
@@ -35,6 +36,12 @@ class SourceVersionConflictError(RuntimeError):
     pass
 
 
+@dataclass(frozen=True, slots=True)
+class SourceSnapshotBatchIngestionResult:
+    project_id: uuid.UUID
+    response: SourceSnapshotBatchUploadResponse
+
+
 class SourceSnapshotService:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
@@ -45,7 +52,7 @@ class SourceSnapshotService:
         self,
         raw_ingestion_key: str,
         payload: SourceSnapshotBatchUploadRequest,
-    ) -> SourceSnapshotBatchUploadResponse:
+    ) -> SourceSnapshotBatchIngestionResult:
         """Persist a validated source batch atomically using set-based database work."""
         try:
             project_id = await self._resolve_project_id_for_ingestion_key(
@@ -116,12 +123,17 @@ class SourceSnapshotService:
                 await self.repository.persist_snapshot_batch(batch_data)
                 await self.db.commit()
         except SourceSnapshotConstraintError as exc:
-            return await self._recover_batch_constraint_race(
+            response = await self._recover_batch_constraint_race(
                 exc=exc,
                 project_id=project_id,
                 payload=payload,
                 source_version_keys=source_version_keys,
                 snapshot_hashes=snapshot_hashes,
+            )
+
+            return SourceSnapshotBatchIngestionResult(
+                project_id=project_id,
+                response=response,
             )
         except (SourceIntelligenceRepositoryError, SQLAlchemyError) as exc:
             await self.db.rollback()
@@ -129,7 +141,7 @@ class SourceSnapshotService:
                 "Failed to ingest source snapshots"
             ) from exc
 
-        return SourceSnapshotBatchUploadResponse(
+        response = SourceSnapshotBatchUploadResponse(
             results=[
                 SourceSnapshotBatchResultItem(
                     source_version_key=item.source_version_key,
@@ -138,6 +150,11 @@ class SourceSnapshotService:
                 )
                 for item in payload.snapshots
             ]
+        )
+
+        return SourceSnapshotBatchIngestionResult(
+            project_id=project_id,
+            response=response,
         )
 
     async def get_snapshot_by_project_id_and_hash(

@@ -7,6 +7,9 @@ from app.common.schemas import ApiResponse
 from app.features.source_intelligence.dependency.source_intellgence_dep import (
     SourceIntelligenceServiceDep,
 )
+from app.features.source_intelligence.dependency.source_snapshot_ingestion_workflow_dep import (
+    SourceSnapshotIngestionWorkflowDep,
+)
 from app.features.source_intelligence.schemas import (
     SourceSnapshotBatchUploadRequest,
     SourceSnapshotBatchUploadResponse,
@@ -58,14 +61,14 @@ async def get_source_intelligence_snapshot(
 )
 async def ingest_source_snapshots(
     payload: SourceSnapshotBatchUploadRequest,
-    service: SourceIntelligenceServiceDep,
+    workflow: SourceSnapshotIngestionWorkflowDep,
     ingestion_key: Annotated[
         str,
         Header(alias="X-Threadline-Ingestion-Key", min_length=1),
     ],
 ) -> ApiResponse[SourceSnapshotBatchUploadResponse]:
     try:
-        result = await service.ingest_snapshot_metadata_batch(
+        result = await workflow.ingest_snapshot_metadata_batch(
             raw_ingestion_key=ingestion_key,
             payload=payload,
         )

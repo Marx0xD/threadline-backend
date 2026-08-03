@@ -73,10 +73,7 @@ async def _captured_statement(method_name: str) -> object:
 async def test_event_queries_use_stable_timestamp_ordering(method_name: str) -> None:
     statement = await _captured_statement(method_name)
 
-    assert [
-        str(clause)
-        for clause in statement._order_by_clauses
-    ] == [
+    assert [str(clause) for clause in statement._order_by_clauses] == [
         "raw_runtime_events.event_timestamp ASC",
         "raw_runtime_events.received_at ASC",
         "raw_runtime_events.id ASC",
@@ -339,11 +336,9 @@ async def test_project_scoped_queries_isolate_shared_flow_and_correlation_ids(
         project_id=project_b.id,
         flow_id="shared-flow",
     )
-    project_a_correlation = (
-        await repository.events_by_project_and_correlation_id(
-            project_id=project_a.id,
-            correlation_id="shared-correlation",
-        )
+    project_a_correlation = await repository.events_by_project_and_correlation_id(
+        project_id=project_a.id,
+        correlation_id="shared-correlation",
     )
     project_a_errors = await repository.error_events_by_project_and_flow_id(
         project_id=project_a.id,
@@ -354,9 +349,7 @@ async def test_project_scoped_queries_isolate_shared_flow_and_correlation_ids(
     )
 
     assert [event.id for event in project_a_flow] == [event_a_1.id, event_a_2.id]
-    assert {event.source_version_key for event in project_a_flow} == {
-        project_a_key
-    }
+    assert {event.source_version_key for event in project_a_flow} == {project_a_key}
     assert [event.id for event in project_b_flow] == [event_b.id]
     assert [event.source_version_key for event in project_b_flow] == [project_b_key]
     assert [event.id for event in project_a_correlation] == [
@@ -367,9 +360,7 @@ async def test_project_scoped_queries_isolate_shared_flow_and_correlation_ids(
         project_a_key
     }
     assert [event.id for event in project_a_errors] == [event_a_2.id]
-    assert [event.source_version_key for event in project_a_errors] == [
-        project_a_key
-    ]
+    assert [event.source_version_key for event in project_a_errors] == [project_a_key]
     assert len(project_a_recent) == 1
     assert project_a_recent[0]["flow_id"] == "shared-flow"
     assert project_a_recent[0]["event_count"] == 2

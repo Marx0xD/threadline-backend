@@ -41,7 +41,9 @@ def test_runtime_evidence_routes_are_project_scoped_with_list_contracts() -> Non
     assert set(routes_by_path) == set(expected_models)
     for path, response_data_type in expected_models.items():
         route = routes_by_path[path]
-        assert route.response_model.model_fields["data"].annotation == response_data_type
+        assert (
+            route.response_model.model_fields["data"].annotation == response_data_type
+        )
         assert any(
             dependency.call is get_internal_flow_project_id
             for dependency in route.dependant.dependencies
@@ -222,6 +224,4 @@ def test_recent_flow_endpoint_serializes_latest_source_version_key() -> None:
         app.dependency_overrides.clear()
 
     assert response.status_code == 200
-    assert response.json()["data"][0]["source_version_key"] == str(
-        source_version_key
-    )
+    assert response.json()["data"][0]["source_version_key"] == str(source_version_key)

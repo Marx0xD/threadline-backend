@@ -1,9 +1,11 @@
 import uuid
+from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import cast
 from unittest.mock import AsyncMock, call
 
 import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.source_linking.coordinator import SourceLinkingCoordinator
 from app.features.source_linking.models import SourceLink
@@ -24,11 +26,20 @@ def make_source_link(*, flow_id: str) -> SourceLink:
     )
 
 
+@dataclass
+class CoordinatorHarness:
+    coordinator: SourceLinkingCoordinator
+    db: AsyncMock
+    link: AsyncMock
+    list_waiting: AsyncMock
+
+
 def make_coordinator(
     *,
     waiting_links: list[SourceLink] | None = None,
     linked_results: list[SourceLink] | None = None,
-) -> tuple[SourceLinkingCoordinator, AsyncMock, AsyncMock]:
+) -> CoordinatorHarness:
+    db = AsyncMock(spec=AsyncSession)
     link = AsyncMock(side_effect=linked_results)
     list_waiting = AsyncMock(return_value=waiting_links or [])
     service = cast(
@@ -41,32 +52,57 @@ def make_coordinator(
             list_waiting_by_project_and_source_version_key=list_waiting,
         ),
     )
-    return (
-        SourceLinkingCoordinator(
+    return CoordinatorHarness(
+        coordinator=SourceLinkingCoordinator(
+            db=db,
             source_linking_service=service,
             source_link_repository=repository,
         ),
-        link,
-        list_waiting,
+        db=db,
+        link=link,
+        list_waiting=list_waiting,
     )
 
 
 @pytest.mark.asyncio
 async def test_handle_reconstructed_case_ready_returns_exact_service_result() -> None:
     expected = make_source_link(flow_id="flow-1")
-    coordinator, link, list_waiting = make_coordinator(linked_results=[expected])
+    harness = make_coordinator(linked_results=[expected])
 
-    result = await coordinator.handle_reconstructed_case_ready(
+    result = await harness.coordinator.handle_reconstructed_case_ready(
         project_id=PROJECT_ID,
         flow_id="flow-1",
     )
 
     assert result is expected
-    link.assert_awaited_once_with(
+    harness.link.assert_awaited_once_with(
         project_id=PROJECT_ID,
         flow_id="flow-1",
     )
-    list_waiting.assert_not_awaited()
+    harness.db.commit.assert_awaited_once_with()
+    harness.db.rollback.assert_not_awaited()
+    harness.list_waiting.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_handle_reconstructed_case_ready_rolls_back_on_service_failure() -> None:
+    expected_error = RuntimeError("link failed")
+    harness = make_coordinator()
+    harness.link.side_effect = expected_error
+
+    with pytest.raises(RuntimeError) as exc_info:
+        await harness.coordinator.handle_reconstructed_case_ready(
+            project_id=PROJECT_ID,
+            flow_id="flow-1",
+        )
+
+    assert exc_info.value is expected_error
+    harness.link.assert_awaited_once_with(
+        project_id=PROJECT_ID,
+        flow_id="flow-1",
+    )
+    harness.db.rollback.assert_awaited_once_with()
+    harness.db.commit.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -83,46 +119,72 @@ async def test_handle_source_snapshot_ready_relinks_every_waiting_case_in_order(
         make_source_link(flow_id="updated-flow-2"),
         make_source_link(flow_id="updated-flow-3"),
     ]
-    coordinator, link, list_waiting = make_coordinator(
+    harness = make_coordinator(
         waiting_links=waiting_links,
         linked_results=linked_results,
     )
 
-    result = await coordinator.handle_source_snapshot_ready(
+    result = await harness.coordinator.handle_source_snapshot_ready(
         project_id=PROJECT_ID,
         source_version_key=SOURCE_VERSION_KEY,
     )
 
     assert result == linked_results
     assert all(actual is expected for actual, expected in zip(result, linked_results))
-    list_waiting.assert_awaited_once_with(
+    harness.list_waiting.assert_awaited_once_with(
         project_id=PROJECT_ID,
         source_version_key=SOURCE_VERSION_KEY,
     )
-    assert link.await_args_list == [
+    assert harness.link.await_args_list == [
         call(project_id=PROJECT_ID, flow_id="flow-1"),
         call(project_id=PROJECT_ID, flow_id="flow-2"),
         call(project_id=PROJECT_ID, flow_id="flow-3"),
     ]
+    harness.db.commit.assert_awaited_once_with()
+    harness.db.rollback.assert_not_awaited()
 
 
 @pytest.mark.asyncio
 async def test_handle_source_snapshot_ready_returns_empty_when_no_links_are_waiting() -> (
     None
 ):
-    coordinator, link, list_waiting = make_coordinator()
+    harness = make_coordinator()
 
-    result = await coordinator.handle_source_snapshot_ready(
+    result = await harness.coordinator.handle_source_snapshot_ready(
         project_id=PROJECT_ID,
         source_version_key=SOURCE_VERSION_KEY,
     )
 
     assert result == []
-    list_waiting.assert_awaited_once_with(
+    harness.list_waiting.assert_awaited_once_with(
         project_id=PROJECT_ID,
         source_version_key=SOURCE_VERSION_KEY,
     )
-    link.assert_not_awaited()
+    harness.link.assert_not_awaited()
+    harness.db.commit.assert_awaited_once_with()
+    harness.db.rollback.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_handle_source_snapshot_ready_rolls_back_on_repository_failure() -> None:
+    expected_error = RuntimeError("waiting-link query failed")
+    harness = make_coordinator()
+    harness.list_waiting.side_effect = expected_error
+
+    with pytest.raises(RuntimeError) as exc_info:
+        await harness.coordinator.handle_source_snapshot_ready(
+            project_id=PROJECT_ID,
+            source_version_key=SOURCE_VERSION_KEY,
+        )
+
+    assert exc_info.value is expected_error
+    harness.list_waiting.assert_awaited_once_with(
+        project_id=PROJECT_ID,
+        source_version_key=SOURCE_VERSION_KEY,
+    )
+    harness.link.assert_not_awaited()
+    harness.db.rollback.assert_awaited_once_with()
+    harness.db.commit.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -137,21 +199,23 @@ async def test_handle_source_snapshot_ready_propagates_linking_service_error() -
     ]
     first_result = make_source_link(flow_id="updated-flow-1")
     expected_error = ExpectedLinkingError("link failed")
-    coordinator, link, list_waiting = make_coordinator(waiting_links=waiting_links)
-    link.side_effect = [first_result, expected_error]
+    harness = make_coordinator(waiting_links=waiting_links)
+    harness.link.side_effect = [first_result, expected_error]
 
     with pytest.raises(ExpectedLinkingError) as exc_info:
-        await coordinator.handle_source_snapshot_ready(
+        await harness.coordinator.handle_source_snapshot_ready(
             project_id=PROJECT_ID,
             source_version_key=SOURCE_VERSION_KEY,
         )
 
     assert exc_info.value is expected_error
-    list_waiting.assert_awaited_once_with(
+    harness.list_waiting.assert_awaited_once_with(
         project_id=PROJECT_ID,
         source_version_key=SOURCE_VERSION_KEY,
     )
-    assert link.await_args_list == [
+    assert harness.link.await_args_list == [
         call(project_id=PROJECT_ID, flow_id="flow-1"),
         call(project_id=PROJECT_ID, flow_id="flow-2"),
     ]
+    harness.db.rollback.assert_awaited_once_with()
+    harness.db.commit.assert_not_awaited()

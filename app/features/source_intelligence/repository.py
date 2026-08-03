@@ -394,17 +394,27 @@ class SourceIntelligenceRepository:
         try:
             query = (
                 select(SourceSnapshot)
-                .join(SourceVersion)
+                .join(
+                    SourceVersion,
+                    SourceVersion.source_snapshot_id == SourceSnapshot.id,
+                )
                 .where(
                     SourceVersion.source_version_key == source_version_key,
                     SourceVersion.project_id == project_id,
                     SourceSnapshot.project_id == project_id,
                 )
+                .options(
+                    selectinload(SourceSnapshot.source_files).selectinload(
+                        SourceFile.source_symbols
+                    ),
+                    selectinload(SourceSnapshot.source_files).selectinload(
+                        SourceFile.source_routes
+                    ),
+                )
             )
             result = await self.db.execute(query)
             return result.scalar_one_or_none()
         except SQLAlchemyError as exc:
-            raise RuntimeError(
-                f"Failed to fetch snapshots  for project_id={project_id} "
-                f"and key={source_version_key}"
+            raise SourceIntelligenceRepositoryError(
+                "Failed to retrieve source snapshot by source-version key"
             ) from exc

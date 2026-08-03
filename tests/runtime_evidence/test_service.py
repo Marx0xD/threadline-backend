@@ -29,9 +29,9 @@ async def test_service_delegates_only_project_scoped_runtime_evidence_queries() 
         project_id=project_id,
         correlation_id="corr-1",
     ) == ["correlation-event"]
-    assert await service.get_recent_flows_by_project_id(
-        project_id=project_id
-    ) == ["recent-flow"]
+    assert await service.get_recent_flows_by_project_id(project_id=project_id) == [
+        "recent-flow"
+    ]
     assert await service.get_error_events_by_project_and_flow_id(
         project_id=project_id,
         flow_id="flow-1",

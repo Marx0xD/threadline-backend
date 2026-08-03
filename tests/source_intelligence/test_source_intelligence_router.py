@@ -91,17 +91,17 @@ async def test_batch_ingestion_returns_declared_batch_response() -> None:
             }
         ]
     )
-    service = SimpleNamespace(
+    workflow = SimpleNamespace(
         ingest_snapshot_metadata_batch=lambda **_: None,
     )
 
     async def ingest(**_):
         return expected
 
-    service.ingest_snapshot_metadata_batch = ingest
+    workflow.ingest_snapshot_metadata_batch = ingest
     response = await router_module.ingest_source_snapshots(
         payload=payload,
-        service=service,
+        workflow=workflow,
         ingestion_key="raw-key",
     )
 
@@ -114,12 +114,12 @@ async def test_batch_ingestion_maps_conflict_to_http_409() -> None:
     async def ingest(**_):
         raise SourceVersionConflictError("conflict")
 
-    service = SimpleNamespace(ingest_snapshot_metadata_batch=ingest)
+    workflow = SimpleNamespace(ingest_snapshot_metadata_batch=ingest)
 
     with pytest.raises(HTTPException) as exc_info:
         await router_module.ingest_source_snapshots(
             payload=_batch_payload(),
-            service=service,
+            workflow=workflow,
             ingestion_key="raw-key",
         )
 
@@ -131,12 +131,12 @@ async def test_batch_ingestion_preserves_invalid_key_http_401() -> None:
     async def ingest(**_):
         raise InvalidSourceSnapshotIngestionKeyError("invalid")
 
-    service = SimpleNamespace(ingest_snapshot_metadata_batch=ingest)
+    workflow = SimpleNamespace(ingest_snapshot_metadata_batch=ingest)
 
     with pytest.raises(HTTPException) as exc_info:
         await router_module.ingest_source_snapshots(
             payload=_batch_payload(),
-            service=service,
+            workflow=workflow,
             ingestion_key="bad-key",
         )
 

@@ -31,7 +31,9 @@ async def test_flow_project_dependency_resolves_public_id_to_internal_uuid() -> 
 
 
 @pytest.mark.asyncio
-async def test_flow_project_dependency_returns_not_found_for_unknown_public_id() -> None:
+async def test_flow_project_dependency_returns_not_found_for_unknown_public_id() -> (
+    None
+):
     service = FakeProjectService(None)
 
     with pytest.raises(HTTPException) as exc_info:

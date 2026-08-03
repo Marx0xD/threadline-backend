@@ -5,6 +5,7 @@ Revises: af384d480e7a, 58bc53fcd053
 Create Date: 2026-07-20 15:06:19.792734
 
 """
+
 from typing import Sequence, Union
 
 from alembic import op
@@ -12,8 +13,8 @@ import sqlalchemy as sa
 
 
 # revision identifiers, used by Alembic.
-revision: str = '98239526921c'
-down_revision: Union[str, Sequence[str], None] = ('af384d480e7a', '58bc53fcd053')
+revision: str = "98239526921c"
+down_revision: Union[str, Sequence[str], None] = ("af384d480e7a", "58bc53fcd053")
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -47,12 +48,26 @@ def upgrade() -> None:
         """
     )
 
-    op.drop_index("ix_reconstructed_flow_case_project_created_at", "reconstructed_flow_case")
-    op.drop_index("ix_reconstructed_flow_case_project_has_error", "reconstructed_flow_case")
-    op.drop_index("ix_reconstructed_flow_case_project_terminal_state", "reconstructed_flow_case")
+    op.drop_index(
+        "ix_reconstructed_flow_case_project_created_at", "reconstructed_flow_case"
+    )
+    op.drop_index(
+        "ix_reconstructed_flow_case_project_has_error", "reconstructed_flow_case"
+    )
+    op.drop_index(
+        "ix_reconstructed_flow_case_project_terminal_state", "reconstructed_flow_case"
+    )
     op.drop_index("ix_reconstructed_flow_case_project_id", "reconstructed_flow_case")
-    op.drop_constraint("uq_reconstructed_flow_case_project_flow", "reconstructed_flow_case", type_="unique")
-    op.drop_constraint("reconstructed_flow_case_project_id_fkey", "reconstructed_flow_case", type_="foreignkey")
+    op.drop_constraint(
+        "uq_reconstructed_flow_case_project_flow",
+        "reconstructed_flow_case",
+        type_="unique",
+    )
+    op.drop_constraint(
+        "reconstructed_flow_case_project_id_fkey",
+        "reconstructed_flow_case",
+        type_="foreignkey",
+    )
     op.drop_column("reconstructed_flow_case", "project_id")
     op.alter_column(
         "reconstructed_flow_case",
@@ -74,7 +89,11 @@ def upgrade() -> None:
         "reconstructed_flow_case",
         ["project_id", "flow_id"],
     )
-    op.create_index("ix_reconstructed_flow_case_project_id", "reconstructed_flow_case", ["project_id"])
+    op.create_index(
+        "ix_reconstructed_flow_case_project_id",
+        "reconstructed_flow_case",
+        ["project_id"],
+    )
     op.create_index(
         "ix_reconstructed_flow_case_project_terminal_state",
         "reconstructed_flow_case",
@@ -121,12 +140,26 @@ def downgrade() -> None:
         """
     )
 
-    op.drop_index("ix_reconstructed_flow_case_project_created_at", "reconstructed_flow_case")
-    op.drop_index("ix_reconstructed_flow_case_project_has_error", "reconstructed_flow_case")
-    op.drop_index("ix_reconstructed_flow_case_project_terminal_state", "reconstructed_flow_case")
+    op.drop_index(
+        "ix_reconstructed_flow_case_project_created_at", "reconstructed_flow_case"
+    )
+    op.drop_index(
+        "ix_reconstructed_flow_case_project_has_error", "reconstructed_flow_case"
+    )
+    op.drop_index(
+        "ix_reconstructed_flow_case_project_terminal_state", "reconstructed_flow_case"
+    )
     op.drop_index("ix_reconstructed_flow_case_project_id", "reconstructed_flow_case")
-    op.drop_constraint("uq_reconstructed_flow_case_project_flow", "reconstructed_flow_case", type_="unique")
-    op.drop_constraint("fk_reconstructed_flow_case_project_id_threadline_project", "reconstructed_flow_case", type_="foreignkey")
+    op.drop_constraint(
+        "uq_reconstructed_flow_case_project_flow",
+        "reconstructed_flow_case",
+        type_="unique",
+    )
+    op.drop_constraint(
+        "fk_reconstructed_flow_case_project_id_threadline_project",
+        "reconstructed_flow_case",
+        type_="foreignkey",
+    )
     op.drop_column("reconstructed_flow_case", "project_id")
     op.alter_column(
         "reconstructed_flow_case",
@@ -148,7 +181,11 @@ def downgrade() -> None:
         "reconstructed_flow_case",
         ["project_id", "flow_id"],
     )
-    op.create_index("ix_reconstructed_flow_case_project_id", "reconstructed_flow_case", ["project_id"])
+    op.create_index(
+        "ix_reconstructed_flow_case_project_id",
+        "reconstructed_flow_case",
+        ["project_id"],
+    )
     op.create_index(
         "ix_reconstructed_flow_case_project_terminal_state",
         "reconstructed_flow_case",

@@ -256,9 +256,7 @@ async def test_reconstruct_flow_returns_api_response_with_response_schema() -> N
     assert response.data.flow_id == "flow_123"
     assert response.data.source_version_key == source_version_key
     assert isinstance(response.data, ReconstructedFlowCaseResponse)
-    assert reconstructor.calls == [
-        ("reconstruct_flow", "project_123", "flow_123")
-    ]
+    assert reconstructor.calls == [("reconstruct_flow", "project_123", "flow_123")]
 
 
 @pytest.mark.asyncio
@@ -308,7 +306,9 @@ async def test_reconstruct_many_flows_returns_response_schema_list() -> None:
 
     assert response.message == "2 flow(s) reconstructed successfully."
     assert [case.flow_id for case in response.data] == ["flow_1", "flow_2"]
-    assert all(isinstance(case, ReconstructedFlowCaseResponse) for case in response.data)
+    assert all(
+        isinstance(case, ReconstructedFlowCaseResponse) for case in response.data
+    )
     assert reconstructor.calls == [
         ("reconstruct_many_flows", "project_123", ["flow_1", "flow_2"])
     ]

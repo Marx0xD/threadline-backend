@@ -139,7 +139,11 @@ async def test_batch_accepts_several_new_snapshots_with_one_key_lookup_and_commi
         ),
     )
 
-    assert [item.status for item in result.results] == ["accepted", "accepted"]
+    assert result.project_id == project_id
+    assert [item.status for item in result.response.results] == [
+        "accepted",
+        "accepted",
+    ]
     service._resolve_project_id_for_ingestion_key.assert_awaited_once_with("raw-key")
     assert len(repo.version_queries) == len(repo.snapshot_queries) == 1
     assert len(repo.persist_calls) == 1
@@ -159,7 +163,7 @@ async def test_raw_ingestion_key_is_not_logged_returned_or_persisted(caplog):
     )
 
     assert raw_ingestion_key not in caplog.text
-    assert raw_ingestion_key not in result.model_dump_json()
+    assert raw_ingestion_key not in result.response.model_dump_json()
     assert raw_ingestion_key not in repr(repo.persist_calls[0])
 
 
@@ -194,9 +198,19 @@ async def test_batch_reuses_existing_snapshot_and_inserts_only_source_versions()
         ),
     )
 
-    assert [item.status for item in result.results] == ["accepted", "accepted"]
+    assert result.project_id == project_id
+    assert [item.status for item in result.response.results] == [
+        "accepted",
+        "accepted",
+    ]
     data = repo.persist_calls[0]
-    assert data.snapshot_rows == data.file_rows == data.symbol_rows == data.route_rows == []
+    assert (
+        data.snapshot_rows
+        == data.file_rows
+        == data.symbol_rows
+        == data.route_rows
+        == []
+    )
     assert len(data.source_version_rows) == 2
     assert db.commit_count == 1
 
@@ -211,10 +225,16 @@ async def test_batch_returns_existing_and_new_results_in_request_order():
 
     result = await service.ingest_snapshot_metadata_batch(
         "raw-key",
-        payload(snapshot_item(existing_key, "a" * 64), snapshot_item(new_key, "b" * 64)),
+        payload(
+            snapshot_item(existing_key, "a" * 64), snapshot_item(new_key, "b" * 64)
+        ),
     )
 
-    assert [item.status for item in result.results] == ["existing", "accepted"]
+    assert result.project_id == project_id
+    assert [item.status for item in result.response.results] == [
+        "existing",
+        "accepted",
+    ]
     assert len(repo.persist_calls[0].snapshot_rows) == 1
 
 
@@ -224,9 +244,15 @@ async def test_duplicate_identical_items_are_deterministic_without_duplicate_row
     service, _, repo = build_service(project_id)
     item = snapshot_item(key, "a" * 64)
 
-    result = await service.ingest_snapshot_metadata_batch("raw-key", payload(item, item))
+    result = await service.ingest_snapshot_metadata_batch(
+        "raw-key", payload(item, item)
+    )
 
-    assert [item.status for item in result.results] == ["accepted", "accepted"]
+    assert result.project_id == project_id
+    assert [item.status for item in result.response.results] == [
+        "accepted",
+        "accepted",
+    ]
     assert len(repo.persist_calls[0].snapshot_rows) == 1
     assert len(repo.persist_calls[0].source_version_rows) == 1
 
@@ -301,7 +327,8 @@ async def test_constraint_race_rolls_back_once_and_reloads_set_based_mappings():
         "raw-key", payload(snapshot_item(key, "a" * 64))
     )
 
-    assert result.results[0].status == "existing"
+    assert result.project_id == project_id
+    assert result.response.results[0].status == "existing"
     assert db.rollback_count == 1
     assert len(repo.version_queries) == 2
     assert len(repo.snapshot_queries) == 2
@@ -312,9 +339,7 @@ async def test_constraint_race_with_different_mapping_is_a_conflict():
     project_id, key = uuid4(), uuid4()
     service, db, repo = build_service(project_id)
     repo.persist_error = SourceSnapshotConstraintError("race")
-    repo.recovered_version_mappings = [
-        SourceVersionMapping(key, uuid4(), "b" * 64)
-    ]
+    repo.recovered_version_mappings = [SourceVersionMapping(key, uuid4(), "b" * 64)]
 
     with pytest.raises(SourceVersionConflictError):
         await service.ingest_snapshot_metadata_batch(
@@ -344,7 +369,11 @@ async def test_different_keys_same_snapshot_race_creates_only_missing_versions()
         ),
     )
 
-    assert [item.status for item in result.results] == ["accepted", "accepted"]
+    assert result.project_id == project_id
+    assert [item.status for item in result.response.results] == [
+        "accepted",
+        "accepted",
+    ]
     recovery_data = repo.persist_calls[1]
     assert recovery_data.snapshot_rows == []
     assert recovery_data.file_rows == []
@@ -381,7 +410,11 @@ async def test_mixed_race_returns_existing_and_creates_missing_version():
         ),
     )
 
-    assert [item.status for item in result.results] == ["existing", "accepted"]
+    assert result.project_id == project_id
+    assert [item.status for item in result.response.results] == [
+        "existing",
+        "accepted",
+    ]
     recovery_data = repo.persist_calls[1]
     assert recovery_data.snapshot_rows == []
     assert len(recovery_data.source_version_rows) == 1
@@ -459,7 +492,11 @@ async def test_recovery_insert_second_race_uses_final_lookup_without_third_inser
         ),
     )
 
-    assert [item.status for item in result.results] == ["existing", "existing"]
+    assert result.project_id == project_id
+    assert [item.status for item in result.response.results] == [
+        "existing",
+        "existing",
+    ]
     assert len(repo.persist_calls) == 2
     assert len(repo.version_queries) == 3
     assert len(repo.snapshot_queries) == 2
@@ -554,9 +591,7 @@ async def test_postgresql_same_snapshot_race_recovers_missing_versions(
     first_key, second_key = uuid4(), uuid4()
     winner_snapshot_id = uuid4()
     service = SourceSnapshotService(db_session)
-    service._resolve_project_id_for_ingestion_key = AsyncMock(
-        return_value=project_id
-    )
+    service._resolve_project_id_for_ingestion_key = AsyncMock(return_value=project_id)
     original_persist = service.repository.persist_snapshot_batch
     first_persist = True
 
@@ -598,7 +633,11 @@ async def test_postgresql_same_snapshot_race_recovers_missing_versions(
         ),
     )
 
-    assert [item.status for item in result.results] == ["accepted", "accepted"]
+    assert result.project_id == project_id
+    assert [item.status for item in result.response.results] == [
+        "accepted",
+        "accepted",
+    ]
     async with session_factory() as verification_session:
         verification_repository = SourceIntelligenceRepository(verification_session)
         snapshots = await verification_repository.get_snapshots_by_project_and_hashes(
@@ -617,6 +656,4 @@ async def test_postgresql_same_snapshot_race_recovers_missing_versions(
         first_key,
         second_key,
     }
-    assert {mapping.source_snapshot_id for mapping in mappings} == {
-        winner_snapshot_id
-    }
+    assert {mapping.source_snapshot_id for mapping in mappings} == {winner_snapshot_id}

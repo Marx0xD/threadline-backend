@@ -38,9 +38,7 @@ class RuntimeEvidenceService:
         *,
         project_id: uuid.UUID,
     ) -> list[dict[str, Any]]:
-        return await self.repository.recent_flows_by_project_id(
-            project_id=project_id
-        )
+        return await self.repository.recent_flows_by_project_id(project_id=project_id)
 
     async def get_error_events_by_project_and_flow_id(
         self,

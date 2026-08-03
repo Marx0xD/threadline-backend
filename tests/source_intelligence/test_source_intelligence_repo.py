@@ -440,9 +440,7 @@ async def test_batch_persistence_executes_once_per_nonempty_table_for_many_rows(
     )
 
     assert db.execute.await_count == 5
-    assert [
-        call.args[0].table.name for call in db.execute.await_args_list
-    ] == [
+    assert [call.args[0].table.name for call in db.execute.await_args_list] == [
         "threadline_source_snapshot",
         "threadline_source_file",
         "threadline_source_symbol",

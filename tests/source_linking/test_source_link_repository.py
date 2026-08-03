@@ -720,3 +720,179 @@ async def test_list_waiting_translates_sqlalchemy_error() -> None:
         )
 
     assert exc_info.value.__cause__ is original_error
+
+
+@pytest.mark.asyncio
+async def test_get_by_project_and_flow_id_returns_matching_source_link(
+    db_session: AsyncSession,
+) -> None:
+    project, reconstructed_case = await _create_project_and_reconstructed_case(
+        db_session
+    )
+    source_link = await _insert_source_link(
+        db_session,
+        project_id=project.id,
+        reconstructed_case_id=reconstructed_case.id,
+        source_version_key=uuid.uuid4(),
+        status="waiting_snapshot",
+    )
+    repo = SourceLinkRepository(db_session)
+
+    result = await repo.get_by_project_and_flow_id(
+        project_id=project.id,
+        flow_id=reconstructed_case.flow_id,
+    )
+
+    assert result is source_link
+
+
+@pytest.mark.asyncio
+async def test_get_by_project_and_flow_id_returns_none_for_wrong_project(
+    db_session: AsyncSession,
+) -> None:
+    project, reconstructed_case = await _create_project_and_reconstructed_case(
+        db_session
+    )
+    await _insert_source_link(
+        db_session,
+        project_id=project.id,
+        reconstructed_case_id=reconstructed_case.id,
+        source_version_key=None,
+        status="missing_key",
+    )
+    repo = SourceLinkRepository(db_session)
+
+    result = await repo.get_by_project_and_flow_id(
+        project_id=uuid.uuid4(),
+        flow_id=reconstructed_case.flow_id,
+    )
+
+    assert result is None
+
+
+@pytest.mark.asyncio
+async def test_get_by_project_and_flow_id_returns_none_for_wrong_flow(
+    db_session: AsyncSession,
+) -> None:
+    project, reconstructed_case = await _create_project_and_reconstructed_case(
+        db_session
+    )
+    await _insert_source_link(
+        db_session,
+        project_id=project.id,
+        reconstructed_case_id=reconstructed_case.id,
+        source_version_key=None,
+        status="missing_key",
+    )
+    repo = SourceLinkRepository(db_session)
+
+    result = await repo.get_by_project_and_flow_id(
+        project_id=project.id,
+        flow_id=f"missing-flow-{uuid.uuid4()}",
+    )
+
+    assert result is None
+
+
+@pytest.mark.asyncio
+async def test_get_by_project_and_flow_id_eagerly_loads_source_relationships(
+    db_session: AsyncSession,
+) -> None:
+    project, reconstructed_case = await _create_project_and_reconstructed_case(
+        db_session
+    )
+    project_id = project.id
+    reconstructed_case_id = reconstructed_case.id
+    flow_id = reconstructed_case.flow_id
+    snapshot, source_file, source_route, source_symbol = await _create_source_graph(
+        db_session,
+        project_id=project_id,
+    )
+    expected_ids = (
+        snapshot.id,
+        source_file.id,
+        source_route.id,
+        source_symbol.id,
+    )
+    source_link = SourceLink(
+        reconstructed_flow_case_id=reconstructed_case_id,
+        **_source_link_values(
+            project_id=project_id,
+            source_version_key=uuid.uuid4(),
+            source_snapshot_id=snapshot.id,
+            status="matched",
+            matched_source_file_id=source_file.id,
+            matched_source_route_id=source_route.id,
+            matched_source_symbol_id=source_symbol.id,
+            start_line=21,
+            end_line=34,
+        ),
+    )
+    db_session.add(source_link)
+    await db_session.flush()
+    db_session.expire_all()
+    repo = SourceLinkRepository(db_session)
+
+    result = await repo.get_by_project_and_flow_id(
+        project_id=project_id,
+        flow_id=flow_id,
+    )
+
+    assert result is not None
+    assert (
+        result.source_snapshot.id,
+        result.matched_source_file.id,
+        result.matched_source_route.id,
+        result.matched_source_symbol.id,
+    ) == expected_ids
+
+
+@pytest.mark.asyncio
+async def test_get_by_project_and_flow_id_translates_sqlalchemy_error() -> None:
+    original_error = SQLAlchemyError("database unavailable")
+    mock_db = cast(
+        AsyncSession,
+        SimpleNamespace(execute=AsyncMock(side_effect=original_error)),
+    )
+    repo = SourceLinkRepository(mock_db)
+
+    with pytest.raises(SourceLinkRepositoryError) as exc_info:
+        await repo.get_by_project_and_flow_id(
+            project_id=uuid.uuid4(),
+            flow_id="flow-1",
+        )
+
+    assert exc_info.value.__cause__ is original_error
+
+
+@pytest.mark.asyncio
+async def test_get_by_project_and_flow_id_performs_no_mutation() -> None:
+    expected = cast(SourceLink, SimpleNamespace())
+    execute_result = Mock()
+    execute_result.scalar_one_or_none.return_value = expected
+    commit = AsyncMock()
+    rollback = AsyncMock()
+    flush = AsyncMock()
+    add = Mock()
+    mock_db = cast(
+        AsyncSession,
+        SimpleNamespace(
+            execute=AsyncMock(return_value=execute_result),
+            commit=commit,
+            rollback=rollback,
+            flush=flush,
+            add=add,
+        ),
+    )
+    repo = SourceLinkRepository(mock_db)
+
+    result = await repo.get_by_project_and_flow_id(
+        project_id=uuid.uuid4(),
+        flow_id="flow-1",
+    )
+
+    assert result is expected
+    commit.assert_not_awaited()
+    rollback.assert_not_awaited()
+    flush.assert_not_awaited()
+    add.assert_not_called()
