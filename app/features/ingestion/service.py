@@ -32,18 +32,7 @@ class IngestionService:
                 message="Ingestion rejected because validation failed.",
                 errors=[issue.message for issue in validation_result.errors],
             )
-        project_service = ThreadlineProjectService(self.db)
-        ingestion_key = await project_service.resolve_ingestion_key(payload.project_key)
-        if ingestion_key is None:
-            return SidecarAckResponse(
-                accepted=False,
-                received_count=received_count,
-                failed_count=received_count,
-                message="Ingestion rejected because the project key is invalid.",
-                errors=["Invalid project key."],
-            )
 
-        project_id = ingestion_key.project_id_fk
         dedupe_result = Deduplicator.deduplicate_events(payload.events)
 
         classified_events = EventClassifier.classify_events(dedupe_result)
@@ -58,32 +47,47 @@ class IngestionService:
 
         try:
             async with self.db.begin():
-                await self.repository.save_events(
-                    extracted_events=extracted_events,
-                    project_id=project_id,
-                    ingestion_key_id=ingestion_key.id,
+                project_service = ThreadlineProjectService(self.db)
+
+                ingestion_key = await project_service.resolve_ingestion_key(
+                    payload.project_key
                 )
 
-        except IntegrityError as exc:
-            await self.db.rollback()
+                if ingestion_key is not None:
+                    await self.repository.save_events(
+                        extracted_events=extracted_events,
+                        project_id=ingestion_key.project_id_fk,
+                        ingestion_key_id=ingestion_key.id,
+                    )
 
+        except IntegrityError as exc:
             return SidecarAckResponse(
                 accepted=False,
                 received_count=received_count,
                 failed_count=received_count,
-                message="Ingestion failed because one or more events conflicted with existing stored events.",
+                message=(
+                    "Ingestion failed because one or more events conflicted "
+                    "with existing stored events."
+                ),
                 errors=[str(exc.orig) if exc.orig else str(exc)],
             )
 
         except Exception as exc:
-            await self.db.rollback()
-
             return SidecarAckResponse(
                 accepted=False,
                 received_count=received_count,
                 failed_count=received_count,
                 message="Ingestion failed while storing events.",
                 errors=[str(exc)],
+            )
+
+        if ingestion_key is None:
+            return SidecarAckResponse(
+                accepted=False,
+                received_count=received_count,
+                failed_count=received_count,
+                message="Ingestion rejected because the project key is invalid.",
+                errors=["Invalid project key."],
             )
 
         duplicate_count = getattr(dedupe_result, "duplicate_count", 0)
