@@ -12,9 +12,13 @@ from app.features.runtime_evidence.dependencies.runtime_evidence_service_dep imp
     run_time_dep_service,
 )
 from app.features.runtime_evidence.service import RuntimeEvidenceService
+from app.features.source_linking.dependencies.source_linking_coordinator_dep import (
+    SourceLinkingCoordinatorDep,
+)
 
 
 def get_flow_reconstructor(
+    source_linking_coordinator: SourceLinkingCoordinatorDep,
     runtime_evidence_service: RuntimeEvidenceService = Depends(run_time_dep_service),
     flow_case_service: FlowReconstructionService = Depends(
         get_flow_reconstruction_service
@@ -24,6 +28,7 @@ def get_flow_reconstructor(
         runtime_evidence_service=runtime_evidence_service,
         flow_case_service=flow_case_service,
         builder=FlowCaseBuilder(),
+        source_linking_coordinator=source_linking_coordinator,
     )
 
 

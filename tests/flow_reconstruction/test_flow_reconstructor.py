@@ -1,286 +1,371 @@
+import uuid
+from dataclasses import dataclass
 from types import SimpleNamespace
+from typing import cast
+from unittest.mock import AsyncMock, Mock, call
 
 import pytest
 
+from app.features.flow_reconstruction.builder import FlowCaseBuilder
+from app.features.flow_reconstruction.models import ReconstructedFlowCase
 from app.features.flow_reconstruction.reconstructor import (
     FlowEvidenceNotFoundError,
     FlowReconstructor,
 )
+from app.features.flow_reconstruction.service import FlowReconstructionService
+from app.features.runtime_evidence.service import RuntimeEvidenceService
+from app.features.source_linking.coordinator import SourceLinkingCoordinator
+
+PROJECT_ID = uuid.UUID("00000000-0000-0000-0000-000000000123")
 
 
-class FakeRuntimeEvidenceService:
-    def __init__(self, events_by_flow_id: dict[str, list[object] | None]) -> None:
-        self.events_by_flow_id = events_by_flow_id
-        self.get_events_by_flow_id_calls: list[dict[str, str]] = []
-
-    async def get_events_by_flow_id(self, *, flow_id: str):
-        self.get_events_by_flow_id_calls.append({"flow_id": flow_id})
-        return self.events_by_flow_id.get(flow_id)
-
-
-class FakeFlowCaseService:
-    def __init__(self, cached_cases=None) -> None:
-        self.cached_cases = cached_cases or {}
-        self.upsert_case_calls = []
-        self.get_case_by_project_and_flow_calls = []
-        self.get_cases_by_project_and_flow_ids_calls = []
-
-    async def upsert_case(self, *, project_id: str, flow_id: str, values: dict):
-        self.upsert_case_calls.append(
-            {
-                "project_id": project_id,
-                "flow_id": flow_id,
-                "values": values,
-            }
-        )
-        return SimpleNamespace(
-            project_id=project_id,
+def make_case(flow_id: str) -> ReconstructedFlowCase:
+    return cast(
+        ReconstructedFlowCase,
+        SimpleNamespace(
+            project_id=PROJECT_ID,
             flow_id=flow_id,
-            **values,
-        )
-
-    async def get_case_by_project_and_flow(self, *, project_id: str, flow_id: str):
-        self.get_case_by_project_and_flow_calls.append(
-            {
-                "project_id": project_id,
-                "flow_id": flow_id,
-            }
-        )
-        return self.cached_cases.get(flow_id)
-
-    async def get_cases_by_project_and_flow_ids(
-        self,
-        *,
-        project_id: str,
-        flow_ids: list[str],
-    ):
-        self.get_cases_by_project_and_flow_ids_calls.append(
-            {
-                "project_id": project_id,
-                "flow_ids": flow_ids,
-            }
-        )
-        return [
-            self.cached_cases[flow_id]
-            for flow_id in flow_ids
-            if flow_id in self.cached_cases
-        ]
+            terminal_state="completed",
+            evidence_hash=f"hash-{flow_id}",
+        ),
+    )
 
 
-class FakeBuilder:
-    def __init__(self) -> None:
-        self.build_case_values_calls = []
-
-    def build_case_values(self, *, project_id: str, flow_id: str, events: list[object]):
-        self.build_case_values_calls.append(
-            {
-                "project_id": project_id,
-                "flow_id": flow_id,
-                "events": events,
-            }
-        )
-        return {
-            "terminal_state": "completed",
-            "evidence_hash": f"hash-{flow_id}",
-            "evidence_event_count": len(events),
-        }
+@dataclass
+class ReconstructorHarness:
+    reconstructor: FlowReconstructor
+    get_events: AsyncMock
+    upsert_case: AsyncMock
+    get_case: AsyncMock
+    get_cases: AsyncMock
+    builder: Mock
+    coordinate: AsyncMock
 
 
 def make_reconstructor(
     *,
-    events_by_flow_id=None,
-    cached_cases=None,
-):
-    runtime_evidence_service = FakeRuntimeEvidenceService(events_by_flow_id or {})
-    flow_case_service = FakeFlowCaseService(cached_cases=cached_cases)
-    builder = FakeBuilder()
-    reconstructor = FlowReconstructor(
-        runtime_evidence_service=runtime_evidence_service,
-        flow_case_service=flow_case_service,
+    events: list[object] | None = None,
+    upsert_result: ReconstructedFlowCase | None = None,
+    cached_case: ReconstructedFlowCase | None = None,
+    cached_cases: list[ReconstructedFlowCase] | None = None,
+    case_values: dict[str, object] | None = None,
+) -> ReconstructorHarness:
+    get_events = AsyncMock(return_value=events if events is not None else [object()])
+    upsert_case = AsyncMock(return_value=upsert_result)
+    get_case = AsyncMock(return_value=cached_case)
+    get_cases = AsyncMock(return_value=cached_cases or [])
+    runtime_evidence_service = cast(
+        RuntimeEvidenceService,
+        SimpleNamespace(get_events_by_project_and_flow_id=get_events),
+    )
+    flow_case_service = cast(
+        FlowReconstructionService,
+        SimpleNamespace(
+            upsert_case=upsert_case,
+            get_case_by_project_and_flow=get_case,
+            get_cases_by_project_and_flow_ids=get_cases,
+        ),
+    )
+    builder = Mock(spec=FlowCaseBuilder)
+    builder.build_case_values.return_value = case_values or {
+        "terminal_state": "completed",
+        "evidence_hash": "hash-flow-1",
+        "evidence_event_count": 1,
+    }
+    coordinate = AsyncMock()
+    coordinator = cast(
+        SourceLinkingCoordinator,
+        SimpleNamespace(handle_reconstructed_case_ready=coordinate),
+    )
+    return ReconstructorHarness(
+        reconstructor=FlowReconstructor(
+            runtime_evidence_service=runtime_evidence_service,
+            flow_case_service=flow_case_service,
+            builder=builder,
+            source_linking_coordinator=coordinator,
+        ),
+        get_events=get_events,
+        upsert_case=upsert_case,
+        get_case=get_case,
+        get_cases=get_cases,
         builder=builder,
-    )
-    return reconstructor, runtime_evidence_service, flow_case_service, builder
-
-
-def make_case(flow_id: str):
-    return SimpleNamespace(
-        project_id="project_123",
-        flow_id=flow_id,
-        terminal_state="completed",
-        evidence_hash=f"cached-{flow_id}",
+        coordinate=coordinate,
     )
 
 
 @pytest.mark.asyncio
-async def test_reconstruct_flow_builds_case_values_and_upserts_case():
+async def test_reconstruct_flow_persists_coordinates_and_returns_exact_case() -> None:
     events = [object(), object()]
-    reconstructor, runtime_service, flow_case_service, builder = make_reconstructor(
-        events_by_flow_id={"flow_123": events},
+    case_values = {
+        "terminal_state": "completed",
+        "evidence_hash": "hash-flow-1",
+        "evidence_event_count": 2,
+    }
+    reconstructed_case = make_case("flow-1")
+    harness = make_reconstructor(
+        events=events,
+        upsert_result=reconstructed_case,
+        case_values=case_values,
     )
 
-    result = await reconstructor.reconstruct_flow(
-        project_id="project_123",
-        flow_id="flow_123",
+    result = await harness.reconstructor.reconstruct_flow(
+        project_id=PROJECT_ID,
+        flow_id="flow-1",
     )
 
-    assert result.project_id == "project_123"
-    assert result.flow_id == "flow_123"
-    assert result.terminal_state == "completed"
-    assert result.evidence_hash == "hash-flow_123"
-    assert runtime_service.get_events_by_flow_id_calls == [{"flow_id": "flow_123"}]
-    assert builder.build_case_values_calls == [
-        {
-            "project_id": "project_123",
-            "flow_id": "flow_123",
-            "events": events,
-        }
-    ]
-    assert flow_case_service.upsert_case_calls == [
-        {
-            "project_id": "project_123",
-            "flow_id": "flow_123",
-            "values": {
-                "terminal_state": "completed",
-                "evidence_hash": "hash-flow_123",
-                "evidence_event_count": 2,
-            },
-        }
-    ]
+    assert result is reconstructed_case
+    harness.get_events.assert_awaited_once_with(
+        project_id=PROJECT_ID,
+        flow_id="flow-1",
+    )
+    harness.builder.build_case_values.assert_called_once_with(
+        project_id=PROJECT_ID,
+        flow_id="flow-1",
+        events=events,
+    )
+    harness.upsert_case.assert_awaited_once_with(
+        project_id=PROJECT_ID,
+        flow_id="flow-1",
+        values=case_values,
+    )
+    harness.coordinate.assert_awaited_once_with(
+        project_id=PROJECT_ID,
+        flow_id="flow-1",
+    )
 
 
 @pytest.mark.asyncio
-async def test_reconstruct_flow_raises_when_runtime_evidence_is_missing():
-    reconstructor, runtime_service, flow_case_service, builder = make_reconstructor(
-        events_by_flow_id={"flow_123": []},
+async def test_reconstruct_flow_coordinates_after_persistence() -> None:
+    call_order: list[str] = []
+    reconstructed_case = make_case("flow-1")
+    harness = make_reconstructor(upsert_result=reconstructed_case)
+
+    async def persist_case(**_kwargs: object) -> ReconstructedFlowCase:
+        call_order.append("upsert_case")
+        return reconstructed_case
+
+    async def coordinate_case(**_kwargs: object) -> None:
+        call_order.append("handle_reconstructed_case_ready")
+
+    harness.upsert_case.side_effect = persist_case
+    harness.coordinate.side_effect = coordinate_case
+
+    await harness.reconstructor.reconstruct_flow(
+        project_id=PROJECT_ID,
+        flow_id="flow-1",
     )
+
+    assert call_order == ["upsert_case", "handle_reconstructed_case_ready"]
+
+
+@pytest.mark.asyncio
+async def test_reconstruct_flow_raises_when_runtime_evidence_is_missing() -> None:
+    harness = make_reconstructor(events=[])
 
     with pytest.raises(
         FlowEvidenceNotFoundError,
-        match="No runtime events found for flow_id=flow_123",
+        match="No runtime events found for flow_id=flow-1",
     ):
-        await reconstructor.reconstruct_flow(
-            project_id="project_123",
-            flow_id="flow_123",
+        await harness.reconstructor.reconstruct_flow(
+            project_id=PROJECT_ID,
+            flow_id="flow-1",
         )
 
-    assert runtime_service.get_events_by_flow_id_calls == [{"flow_id": "flow_123"}]
-    assert builder.build_case_values_calls == []
-    assert flow_case_service.upsert_case_calls == []
+    harness.get_events.assert_awaited_once_with(
+        project_id=PROJECT_ID,
+        flow_id="flow-1",
+    )
+    harness.builder.build_case_values.assert_not_called()
+    harness.upsert_case.assert_not_awaited()
+    harness.coordinate.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_reconstruct_many_flows_reconstructs_sequentially():
-    reconstructor, runtime_service, flow_case_service, builder = make_reconstructor(
-        events_by_flow_id={
-            "flow_1": ["event_1"],
-            "flow_2": ["event_2"],
-        },
-    )
+async def test_reconstruct_flow_propagates_coordinator_failure_after_persistence() -> (
+    None
+):
+    reconstructed_case = make_case("flow-1")
+    expected_error = RuntimeError("source linking failed")
+    harness = make_reconstructor(upsert_result=reconstructed_case)
+    harness.coordinate.side_effect = expected_error
 
-    results = await reconstructor.reconstruct_many_flows(
-        project_id="project_123",
-        flow_ids=["flow_1", "flow_2"],
-    )
+    with pytest.raises(RuntimeError) as exc_info:
+        await harness.reconstructor.reconstruct_flow(
+            project_id=PROJECT_ID,
+            flow_id="flow-1",
+        )
 
-    assert [case.flow_id for case in results] == ["flow_1", "flow_2"]
-    assert runtime_service.get_events_by_flow_id_calls == [
-        {"flow_id": "flow_1"},
-        {"flow_id": "flow_2"},
-    ]
-    assert [call["flow_id"] for call in builder.build_case_values_calls] == [
-        "flow_1",
-        "flow_2",
-    ]
-    assert [call["flow_id"] for call in flow_case_service.upsert_case_calls] == [
-        "flow_1",
-        "flow_2",
-    ]
+    assert exc_info.value is expected_error
+    harness.upsert_case.assert_awaited_once()
+    harness.coordinate.assert_awaited_once_with(
+        project_id=PROJECT_ID,
+        flow_id="flow-1",
+    )
 
 
 @pytest.mark.asyncio
-async def test_get_or_reconstruct_flow_returns_cached_case_without_reconstructing():
-    cached_case = make_case("flow_123")
-    reconstructor, runtime_service, flow_case_service, builder = make_reconstructor(
-        cached_cases={"flow_123": cached_case},
+async def test_reconstruct_many_flows_reconstructs_and_coordinates_each_flow_in_order() -> (
+    None
+):
+    flow_ids = ["flow-1", "flow-2", "flow-3"]
+    reconstructed_cases = {flow_id: make_case(flow_id) for flow_id in flow_ids}
+    harness = make_reconstructor()
+
+    async def get_events(*, project_id: uuid.UUID, flow_id: str) -> list[str]:
+        assert project_id == PROJECT_ID
+        return [f"event-{flow_id}"]
+
+    async def upsert_case(
+        *, project_id: uuid.UUID, flow_id: str, values: dict[str, object]
+    ) -> ReconstructedFlowCase:
+        assert project_id == PROJECT_ID
+        assert values == {"evidence_hash": f"hash-{flow_id}"}
+        return reconstructed_cases[flow_id]
+
+    harness.get_events.side_effect = get_events
+    harness.builder.build_case_values.side_effect = (
+        lambda *, project_id, flow_id, events: {"evidence_hash": f"hash-{flow_id}"}
+    )
+    harness.upsert_case.side_effect = upsert_case
+
+    result = await harness.reconstructor.reconstruct_many_flows(
+        project_id=PROJECT_ID,
+        flow_ids=flow_ids,
     )
 
-    result = await reconstructor.get_or_reconstruct_flow(
-        project_id="project_123",
-        flow_id="flow_123",
+    assert result == [reconstructed_cases[flow_id] for flow_id in flow_ids]
+    assert all(
+        actual is reconstructed_cases[flow_id]
+        for actual, flow_id in zip(result, flow_ids)
     )
-
-    assert result == cached_case
-    assert flow_case_service.get_case_by_project_and_flow_calls == [
-        {
-            "project_id": "project_123",
-            "flow_id": "flow_123",
-        }
+    assert harness.get_events.await_args_list == [
+        call(project_id=PROJECT_ID, flow_id=flow_id) for flow_id in flow_ids
     ]
-    assert runtime_service.get_events_by_flow_id_calls == []
-    assert builder.build_case_values_calls == []
-    assert flow_case_service.upsert_case_calls == []
-
-
-@pytest.mark.asyncio
-async def test_get_or_reconstruct_flow_reconstructs_when_cache_misses():
-    reconstructor, runtime_service, flow_case_service, builder = make_reconstructor(
-        events_by_flow_id={"flow_123": ["event_1"]},
-    )
-
-    result = await reconstructor.get_or_reconstruct_flow(
-        project_id="project_123",
-        flow_id="flow_123",
-    )
-
-    assert result.flow_id == "flow_123"
-    assert flow_case_service.get_case_by_project_and_flow_calls == [
-        {
-            "project_id": "project_123",
-            "flow_id": "flow_123",
-        }
-    ]
-    assert runtime_service.get_events_by_flow_id_calls == [{"flow_id": "flow_123"}]
-    assert [call["flow_id"] for call in builder.build_case_values_calls] == [
-        "flow_123"
-    ]
-    assert [call["flow_id"] for call in flow_case_service.upsert_case_calls] == [
-        "flow_123"
+    assert harness.upsert_case.await_count == len(flow_ids)
+    assert harness.coordinate.await_args_list == [
+        call(project_id=PROJECT_ID, flow_id=flow_id) for flow_id in flow_ids
     ]
 
 
 @pytest.mark.asyncio
-async def test_get_or_reconstruct_many_flows_reconstructs_missing_and_preserves_order():
-    cached_flow_2 = make_case("flow_2")
-    reconstructor, runtime_service, flow_case_service, builder = make_reconstructor(
-        cached_cases={"flow_2": cached_flow_2},
-        events_by_flow_id={
-            "flow_1": ["event_1"],
-            "flow_3": ["event_3"],
-        },
+async def test_get_or_reconstruct_flow_coordinates_and_returns_cached_case() -> None:
+    cached_case = make_case("flow-1")
+    harness = make_reconstructor(cached_case=cached_case)
+
+    result = await harness.reconstructor.get_or_reconstruct_flow(
+        project_id=PROJECT_ID,
+        flow_id="flow-1",
     )
 
-    results = await reconstructor.get_or_reconstruct_many_flows(
-        project_id="project_123",
-        flow_ids=["flow_1", "flow_2", "flow_3"],
+    assert result is cached_case
+    harness.get_case.assert_awaited_once_with(
+        project_id=PROJECT_ID,
+        flow_id="flow-1",
+    )
+    harness.coordinate.assert_awaited_once_with(
+        project_id=PROJECT_ID,
+        flow_id="flow-1",
+    )
+    harness.get_events.assert_not_awaited()
+    harness.upsert_case.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_get_or_reconstruct_flow_coordinates_missing_case_exactly_once() -> None:
+    reconstructed_case = make_case("flow-1")
+    harness = make_reconstructor(upsert_result=reconstructed_case)
+
+    result = await harness.reconstructor.get_or_reconstruct_flow(
+        project_id=PROJECT_ID,
+        flow_id="flow-1",
     )
 
-    assert [case.flow_id for case in results] == ["flow_1", "flow_2", "flow_3"]
-    assert results[1] == cached_flow_2
-    assert flow_case_service.get_cases_by_project_and_flow_ids_calls == [
-        {
-            "project_id": "project_123",
-            "flow_ids": ["flow_1", "flow_2", "flow_3"],
-        }
+    assert result is reconstructed_case
+    harness.get_case.assert_awaited_once_with(
+        project_id=PROJECT_ID,
+        flow_id="flow-1",
+    )
+    harness.get_events.assert_awaited_once_with(
+        project_id=PROJECT_ID,
+        flow_id="flow-1",
+    )
+    harness.upsert_case.assert_awaited_once()
+    harness.coordinate.assert_awaited_once_with(
+        project_id=PROJECT_ID,
+        flow_id="flow-1",
+    )
+
+
+@pytest.mark.asyncio
+async def test_get_or_reconstruct_many_coordinates_cached_and_missing_once_in_order() -> (
+    None
+):
+    flow_ids = ["flow-1", "flow-2", "flow-3", "flow-4"]
+    cached_cases = [make_case("flow-2"), make_case("flow-4")]
+    reconstructed_cases = {
+        "flow-1": make_case("flow-1"),
+        "flow-3": make_case("flow-3"),
+    }
+    harness = make_reconstructor(cached_cases=cached_cases)
+
+    async def get_events(*, project_id: uuid.UUID, flow_id: str) -> list[str]:
+        assert project_id == PROJECT_ID
+        return [f"event-{flow_id}"]
+
+    async def upsert_case(
+        *, project_id: uuid.UUID, flow_id: str, values: dict[str, object]
+    ) -> ReconstructedFlowCase:
+        assert project_id == PROJECT_ID
+        return reconstructed_cases[flow_id]
+
+    harness.get_events.side_effect = get_events
+    harness.upsert_case.side_effect = upsert_case
+
+    result = await harness.reconstructor.get_or_reconstruct_many_flows(
+        project_id=PROJECT_ID,
+        flow_ids=flow_ids,
+    )
+
+    expected_cases = [
+        reconstructed_cases["flow-1"],
+        cached_cases[0],
+        reconstructed_cases["flow-3"],
+        cached_cases[1],
     ]
-    assert runtime_service.get_events_by_flow_id_calls == [
-        {"flow_id": "flow_1"},
-        {"flow_id": "flow_3"},
+    assert result == expected_cases
+    assert all(actual is expected for actual, expected in zip(result, expected_cases))
+    harness.get_cases.assert_awaited_once_with(
+        project_id=PROJECT_ID,
+        flow_ids=flow_ids,
+    )
+    assert harness.get_events.await_args_list == [
+        call(project_id=PROJECT_ID, flow_id="flow-1"),
+        call(project_id=PROJECT_ID, flow_id="flow-3"),
     ]
-    assert [call["flow_id"] for call in builder.build_case_values_calls] == [
-        "flow_1",
-        "flow_3",
+    assert harness.upsert_case.await_count == 2
+    assert harness.coordinate.await_args_list == [
+        call(project_id=PROJECT_ID, flow_id="flow-2"),
+        call(project_id=PROJECT_ID, flow_id="flow-4"),
+        call(project_id=PROJECT_ID, flow_id="flow-1"),
+        call(project_id=PROJECT_ID, flow_id="flow-3"),
     ]
-    assert [call["flow_id"] for call in flow_case_service.upsert_case_calls] == [
-        "flow_1",
-        "flow_3",
-    ]
+
+
+@pytest.mark.asyncio
+async def test_get_or_reconstruct_flow_propagates_coordinator_failure_for_cached_case() -> (
+    None
+):
+    cached_case = make_case("flow-1")
+    expected_error = RuntimeError("source linking failed")
+    harness = make_reconstructor(cached_case=cached_case)
+    harness.coordinate.side_effect = expected_error
+
+    with pytest.raises(RuntimeError) as exc_info:
+        await harness.reconstructor.get_or_reconstruct_flow(
+            project_id=PROJECT_ID,
+            flow_id="flow-1",
+        )
+
+    assert exc_info.value is expected_error
+    harness.get_events.assert_not_awaited()
+    harness.upsert_case.assert_not_awaited()

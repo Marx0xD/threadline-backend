@@ -2,7 +2,7 @@ import uuid
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field
 
 TerminalState = Literal["completed", "failed", "incomplete", "unknown"]
 
@@ -29,10 +29,15 @@ class ReconstructedFlowCaseResponse(BaseModel):
     )
 
     id: uuid.UUID
-    project_id: str
+    # Preserve the existing public project identifier in API responses while
+    # the persisted `project_id` is the canonical UUID foreign key.
+    project_id: str = Field(
+        validation_alias=AliasChoices("public_project_id", "project_id")
+    )
     flow_id: str
 
     service_name: str | None
+    source_version_key: uuid.UUID | None = None
     environment: str | None
 
     terminal_state: TerminalState

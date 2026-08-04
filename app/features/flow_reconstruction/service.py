@@ -28,7 +28,7 @@ class FlowReconstructionService:
     async def persist_case(
         self,
         *,
-        project_id: str,
+        project_id: uuid.UUID,
         flow_id: str,
         service_name: str | None,
         environment: str | None,
@@ -48,6 +48,7 @@ class FlowReconstructionService:
         evidence_hash: str,
         case_file: dict[str, Any],
         case_metadata: dict[str, Any] | None = None,
+        source_version_key: uuid.UUID | None = None,
     ) -> ReconstructedFlowCase:
         await self._start_write_transaction()
         async with self.db.begin():
@@ -55,6 +56,7 @@ class FlowReconstructionService:
                 project_id=project_id,
                 flow_id=flow_id,
                 service_name=service_name,
+                source_version_key=source_version_key,
                 environment=environment,
                 terminal_state=terminal_state,
                 started_at=started_at,
@@ -77,7 +79,7 @@ class FlowReconstructionService:
     async def get_case_by_project_and_flow(
         self,
         *,
-        project_id: str,
+        project_id: uuid.UUID,
         flow_id: str,
     ) -> ReconstructedFlowCase | None:
         return await self.repository.get_case_by_project_and_flow(
@@ -88,7 +90,7 @@ class FlowReconstructionService:
     async def get_cases_by_project_and_flow_ids(
         self,
         *,
-        project_id: str,
+        project_id: uuid.UUID,
         flow_ids: list[str],
     ) -> list[ReconstructedFlowCase]:
         return await self.repository.get_cases_by_project_and_flow_ids(
@@ -99,7 +101,7 @@ class FlowReconstructionService:
     async def list_cases_by_project_id(
         self,
         *,
-        project_id: str,
+        project_id: uuid.UUID,
         limit: int = 50,
         offset: int = 0,
     ) -> list[ReconstructedFlowCase]:
@@ -108,13 +110,6 @@ class FlowReconstructionService:
             limit=limit,
             offset=offset,
         )
-
-    async def get_case_by_flow_id(
-        self,
-        *,
-        flow_id: str,
-    ) -> ReconstructedFlowCase | None:
-        return await self.repository.get_case_by_flow_id(flow_id=flow_id)
 
     async def update_case(
         self,
@@ -132,7 +127,7 @@ class FlowReconstructionService:
     async def upsert_case(
         self,
         *,
-        project_id: str,
+        project_id: uuid.UUID,
         flow_id: str,
         values: dict[str, Any],
     ) -> ReconstructedFlowCase:
@@ -147,7 +142,7 @@ class FlowReconstructionService:
     async def delete_case(
         self,
         *,
-        project_id: str,
+        project_id: uuid.UUID,
         flow_id: str,
     ) -> bool:
         await self._start_write_transaction()

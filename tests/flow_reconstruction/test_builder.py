@@ -1,4 +1,5 @@
 import json
+import uuid
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -198,9 +199,7 @@ def test_build_operations_supports_grandchild_nesting() -> None:
     assert len(operations) == 1
     root_operation = operations[0]
     assert root_operation["operation_id"] == "root"
-    assert [child["operation_id"] for child in root_operation["children"]] == [
-        "child"
-    ]
+    assert [child["operation_id"] for child in root_operation["children"]] == ["child"]
     child_operation = root_operation["children"][0]
     assert [child["operation_id"] for child in child_operation["children"]] == [
         "grandchild"
@@ -298,24 +297,22 @@ def test_build_case_values_serializes_case_file_datetimes_to_iso_strings() -> No
     completed_event.http_status_code = 200
 
     case_values = builder.build_case_values(
-        project_id="project_123",
+        project_id=uuid.UUID("00000000-0000-0000-0000-000000000123"),
         flow_id="flow_123",
         events=[started_event, completed_event],
     )
 
     assert case_values["started_at"] == BASE_TIMESTAMP
     assert case_values["completed_at"] == completed_timestamp
+    assert case_values["source_version_key"] is None
 
     case_file = case_values["case_file"]
+    assert case_file["case"]["project_id"] == "00000000-0000-0000-0000-000000000123"
     assert case_file["request"]["started_at"] == BASE_TIMESTAMP.isoformat()
     assert case_file["request"]["completed_at"] == completed_timestamp.isoformat()
     assert case_file["timeline"][0]["timestamp"] == BASE_TIMESTAMP.isoformat()
+    assert case_file["operations"][0]["completed_at"] == completed_timestamp.isoformat()
     assert (
-        case_file["operations"][0]["completed_at"]
-        == completed_timestamp.isoformat()
-    )
-    assert (
-        case_file["evidence"]["last_event_timestamp"]
-        == completed_timestamp.isoformat()
+        case_file["evidence"]["last_event_timestamp"] == completed_timestamp.isoformat()
     )
     json.dumps(case_file)

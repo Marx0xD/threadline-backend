@@ -1,13 +1,18 @@
 from datetime import datetime, timezone
+from uuid import UUID, uuid4
+
+import pytest
 
 from app.features.ingestion.classifier import EventClassifier
 from app.features.ingestion.extractor import EventExtractor, ExtractedRuntimeEvent
 from app.features.ingestion.normalizer import Normalizer, NormalizedEvent
 from app.features.ingestion.schemas import (
     DatabaseFingerprintSummary,
+    DatabaseQuery,
     DatabaseSummary,
     DatabaseTelemetry,
     DatabaseTelemetryMode,
+    EventErrorInfo,
     HttpRequestEventFields,
     OtelSpanEventFields,
     OtelTraceEventFields,
@@ -230,3 +235,150 @@ def test_indexed_fields_include_otel_summary_when_spans_exist() -> None:
         "request_span_name": "GET /orders/{order_id}",
         "request_span_kind": "SERVER",
     }
+
+
+@pytest.mark.parametrize(
+    "event_overrides",
+    [
+        pytest.param({}, id="http"),
+        pytest.param(
+            {
+                "event_kind": "db.summary.completed",
+                "status": "completed",
+                "request": None,
+                "database": DatabaseTelemetry(
+                    mode=DatabaseTelemetryMode.SUMMARY,
+                    summary=DatabaseSummary(query_count=2),
+                ),
+            },
+            id="database-summary",
+        ),
+        pytest.param(
+            {
+                "event_kind": "db.query.completed",
+                "status": "completed",
+                "request": None,
+                "database": DatabaseTelemetry(
+                    mode=DatabaseTelemetryMode.DEBUG,
+                    query=DatabaseQuery(
+                        system="postgresql",
+                        driver="asyncpg",
+                        duration_ms=12.5,
+                    ),
+                ),
+            },
+            id="database-query",
+        ),
+        pytest.param(
+            {
+                "event_kind": "otel.span.completed",
+                "status": "completed",
+                "request": None,
+                "otel": OtelTraceEventFields(
+                    trace_id="trace-1",
+                    spans=[OtelSpanEventFields(name="worker", span_id="span-1")],
+                ),
+            },
+            id="opentelemetry",
+        ),
+        pytest.param(
+            {
+                "event_kind": "service.lifecycle.started",
+                "status": "started",
+                "request": None,
+            },
+            id="lifecycle",
+        ),
+        pytest.param(
+            {
+                "event_kind": "worker.error.failed",
+                "status": "failed",
+                "request": None,
+                "error": EventErrorInfo(type="RuntimeError", message="worker failed"),
+            },
+            id="error",
+        ),
+        pytest.param(
+            {
+                "event_kind": "order.status.transition",
+                "status": "unknown",
+                "request": None,
+            },
+            id="transition",
+        ),
+        pytest.param(
+            {
+                "event_kind": "user.checkout.step",
+                "status": "seen",
+                "request": None,
+            },
+            id="custom",
+        ),
+    ],
+)
+def test_source_version_key_is_preserved_through_every_pipeline_branch(
+    event_overrides: dict[str, object],
+) -> None:
+    source_version_key = uuid4()
+    event = make_event(source_version_key=source_version_key, **event_overrides)
+    original_event = event.model_dump()
+
+    normalized = normalize_events([event])[0]
+    extracted = EventExtractor.extract_events(
+        normalized_events=[normalized],
+        sdk_name="threadline-python-sdk",
+        sdk_version="0.1.0",
+    )[0]
+
+    assert event.model_dump() == original_event
+    assert normalized.source_version_key == source_version_key
+    assert isinstance(normalized.source_version_key, UUID)
+    assert extracted.source_version_key == source_version_key
+    assert isinstance(extracted.source_version_key, UUID)
+    assert extracted.source_version_key == event.source_version_key
+
+    assert (
+        normalized.event_id,
+        normalized.event_kind,
+        normalized.event_status,
+        normalized.service_name,
+        normalized.environment,
+        normalized.event_timestamp,
+    ) == (
+        event.event_id,
+        event.event_kind,
+        event.status,
+        event.service_name,
+        event.environment,
+        event.timestamp,
+    )
+    assert (
+        extracted.event_id,
+        extracted.event_kind,
+        extracted.event_status,
+        extracted.service_name,
+        extracted.environment,
+        extracted.event_timestamp,
+    ) == (
+        normalized.event_id,
+        normalized.event_kind,
+        normalized.event_status,
+        normalized.service_name,
+        normalized.environment,
+        normalized.event_timestamp,
+    )
+
+
+def test_missing_source_version_key_remains_none_through_pipeline() -> None:
+    event = make_event(source_version_key=None)
+
+    normalized = normalize_events([event])[0]
+    extracted = EventExtractor.extract_events(
+        normalized_events=[normalized],
+        sdk_name="threadline-python-sdk",
+        sdk_version="0.1.0",
+    )[0]
+
+    assert event.source_version_key is None
+    assert normalized.source_version_key is None
+    assert extracted.source_version_key is None

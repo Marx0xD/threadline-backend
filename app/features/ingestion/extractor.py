@@ -1,5 +1,6 @@
 from datetime import datetime
 from typing import Any
+from uuid import UUID
 
 from pydantic import BaseModel
 
@@ -18,7 +19,7 @@ class ExtractedRuntimeEvent(BaseModel):
 
     service_name: str
     environment: str
-
+    source_version_key: UUID | None = None
     flow_id: str | None = None
     parent_flow_id: str | None = None
     correlation_id: str | None = None
@@ -90,6 +91,7 @@ def _extract_event(
         event_family=normalized_event.event_family,
         event_phase=normalized_event.event_phase,
         service_name=normalized_event.service_name,
+        source_version_key=normalized_event.source_version_key,
         environment=normalized_event.environment,
         flow_id=normalized_event.flow_id,
         parent_flow_id=normalized_event.parent_flow_id,

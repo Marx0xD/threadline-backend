@@ -1,8 +1,9 @@
 from logging.config import fileConfig
 
-from sqlalchemy import engine_from_config, pool
+from sqlalchemy import engine_from_config, make_url, pool
 
 from alembic import context
+from app.core.config import get_settings
 from app.database.base import Base
 from app.database.model_registry import import_all_models
 
@@ -11,6 +12,16 @@ from app.database.model_registry import import_all_models
 
 import_all_models()
 config = context.config
+
+# Keep migrations on the same database as the application. Alembic uses a
+# synchronous engine, so replace the application's asyncpg driver with psycopg.
+database_url = make_url(get_settings().database_url).set(
+    drivername="postgresql+psycopg"
+)
+config.set_main_option(
+    "sqlalchemy.url",
+    database_url.render_as_string(hide_password=False).replace("%", "%%"),
+)
 
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.

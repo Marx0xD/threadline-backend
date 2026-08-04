@@ -51,7 +51,6 @@ class FakeReconstructedFlowCaseRepository:
         self.get_case_by_project_and_flow_calls: list[dict[str, Any]] = []
         self.get_cases_by_project_and_flow_ids_calls: list[dict[str, Any]] = []
         self.list_cases_by_project_id_calls: list[dict[str, Any]] = []
-        self.get_case_by_flow_id_calls: list[dict[str, Any]] = []
 
         self.case_to_return = SimpleNamespace(
             id="case_123",
@@ -141,19 +140,6 @@ class FakeReconstructedFlowCaseRepository:
 
         return self.cases_to_return
 
-    async def get_case_by_flow_id(
-        self,
-        *,
-        flow_id: str,
-    ):
-        self.get_case_by_flow_id_calls.append(
-            {
-                "flow_id": flow_id,
-            }
-        )
-
-        return self.case_to_return
-
     async def update_case(
         self,
         *,
@@ -191,6 +177,7 @@ class FakeReconstructedFlowCaseRepository:
 def make_case_values(**overrides):
     values = {
         "service_name": "orders-api",
+        "source_version_key": None,
         "environment": "test",
         "terminal_state": "completed",
         "started_at": datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC),
@@ -368,23 +355,6 @@ async def test_list_cases_by_project_id_delegates_without_transaction():
             "project_id": "project_123",
             "limit": 25,
             "offset": 5,
-        }
-    ]
-    assert db.begin_called == 0
-    assert db.commit_called == 0
-    assert db.rollback_called == 0
-
-
-@pytest.mark.asyncio
-async def test_get_case_by_flow_id_delegates_without_transaction():
-    service, fake_repo, db = make_service()
-
-    result = await service.get_case_by_flow_id(flow_id="flow_123")
-
-    assert result == fake_repo.case_to_return
-    assert fake_repo.get_case_by_flow_id_calls == [
-        {
-            "flow_id": "flow_123",
         }
     ]
     assert db.begin_called == 0

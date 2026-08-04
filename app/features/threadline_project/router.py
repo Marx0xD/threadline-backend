@@ -30,7 +30,9 @@ async def create_project(
         key_prefix=result.key_prefix,
     )
 
-    return ApiResponse(data=data, message="Threadline project created")
+    return ApiResponse[ProjectCreatedResponse](
+        data=data, message="Threadline project created"
+    )
 
 
 @router.get("/", response_model=ApiResponse[list[ProjectResponse]])

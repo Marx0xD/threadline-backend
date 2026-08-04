@@ -1,7 +1,7 @@
 import json
 from datetime import UTC, datetime
 from types import SimpleNamespace
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from fastapi.responses import JSONResponse
@@ -13,12 +13,13 @@ from app.features.flow_reconstruction.router import router
 from app.features.flow_reconstruction.schemas import ReconstructedFlowCaseResponse
 
 
-def make_case(flow_id="flow_123"):
+def make_case(flow_id="flow_123", source_version_key=None):
     return SimpleNamespace(
         id=UUID("00000000-0000-0000-0000-000000000001"),
         project_id="project_123",
         flow_id=flow_id,
         service_name="orders-api",
+        source_version_key=source_version_key,
         environment="test",
         terminal_state="completed",
         started_at=datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC),
@@ -135,10 +136,6 @@ class FakeFlowReconstructionService:
         self.calls.append(("list_cases_by_project_id", project_id, limit, offset))
         return self.cases
 
-    async def get_case_by_flow_id(self, *, flow_id: str):
-        self.calls.append(("get_case_by_flow_id", flow_id))
-        return self.case
-
 
 def test_flow_reconstruction_routes_have_response_contracts() -> None:
     assert (
@@ -204,15 +201,6 @@ def test_flow_reconstruction_routes_have_response_contracts() -> None:
         .annotation
         == list[ReconstructedFlowCaseResponse]
     )
-    assert (
-        route(
-            "/flow-reconstruction/cases/flows/{flow_id}",
-            "GET",
-        )
-        .response_model.model_fields["data"]
-        .annotation
-        == ReconstructedFlowCaseResponse
-    )
 
 
 def test_flow_reconstruction_routes_register_expected_methods() -> None:
@@ -249,13 +237,14 @@ def test_flow_reconstruction_routes_register_expected_methods() -> None:
             "POST",
         ),
         ("/flow-reconstruction/cases/projects/{project_id}", "GET"),
-        ("/flow-reconstruction/cases/flows/{flow_id}", "GET"),
     }
 
 
 @pytest.mark.asyncio
 async def test_reconstruct_flow_returns_api_response_with_response_schema() -> None:
     reconstructor = FakeReconstructor()
+    source_version_key = uuid4()
+    reconstructor.case = make_case(source_version_key=source_version_key)
 
     response = await router_module.reconstruct_flow(
         project_id="project_123",
@@ -265,10 +254,9 @@ async def test_reconstruct_flow_returns_api_response_with_response_schema() -> N
 
     assert response.message == "Flow reconstructed successfully."
     assert response.data.flow_id == "flow_123"
+    assert response.data.source_version_key == source_version_key
     assert isinstance(response.data, ReconstructedFlowCaseResponse)
-    assert reconstructor.calls == [
-        ("reconstruct_flow", "project_123", "flow_123")
-    ]
+    assert reconstructor.calls == [("reconstruct_flow", "project_123", "flow_123")]
 
 
 @pytest.mark.asyncio
@@ -318,7 +306,9 @@ async def test_reconstruct_many_flows_returns_response_schema_list() -> None:
 
     assert response.message == "2 flow(s) reconstructed successfully."
     assert [case.flow_id for case in response.data] == ["flow_1", "flow_2"]
-    assert all(isinstance(case, ReconstructedFlowCaseResponse) for case in response.data)
+    assert all(
+        isinstance(case, ReconstructedFlowCaseResponse) for case in response.data
+    )
     assert reconstructor.calls == [
         ("reconstruct_many_flows", "project_123", ["flow_1", "flow_2"])
     ]
@@ -427,19 +417,7 @@ async def test_list_cases_by_project_id_returns_empty_list_success() -> None:
     assert service.calls == [("list_cases_by_project_id", "project_123", 50, 0)]
 
 
-@pytest.mark.asyncio
-async def test_get_case_by_flow_id_returns_404_when_missing() -> None:
-    service = FakeFlowReconstructionService()
-    service.case = None
+def test_unscoped_reconstructed_case_route_is_not_registered() -> None:
+    paths = {registered_route.path for registered_route in router.routes}
 
-    response = await router_module.get_case_by_flow_id(
-        flow_id="flow_123",
-        service=service,
-    )
-
-    assert response.status_code == 404
-    assert json_response_body(response) == {
-        "success": False,
-        "data": None,
-        "message": "No reconstructed case found for this flow.",
-    }
+    assert "/flow-reconstruction/cases/flows/{flow_id}" not in paths

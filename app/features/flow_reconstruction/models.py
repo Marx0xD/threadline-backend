@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import (
     Boolean,
@@ -16,9 +16,13 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
+
+if TYPE_CHECKING:
+    from app.features.source_linking.models import SourceLink
+    from app.features.threadline_project.models import ThreadlineProject
 
 
 class ReconstructedFlowCase(Base):
@@ -30,11 +34,25 @@ class ReconstructedFlowCase(Base):
         default=uuid.uuid4,
     )
 
-    project_id: Mapped[str] = mapped_column(
-        String(64),
-        ForeignKey("threadline_project.project_id", ondelete="CASCADE"),
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("threadline_project.id", ondelete="CASCADE"),
         nullable=False,
     )
+
+    project: Mapped["ThreadlineProject"] = relationship(
+        back_populates="reconstructed_flow_cases",
+    )
+
+    source_link: Mapped["SourceLink | None"] = relationship(
+        back_populates="reconstructed_flow_case",
+        uselist=False,
+        passive_deletes=True,
+    )
+
+    @property
+    def public_project_id(self) -> str:
+        return self.project.project_id
 
     flow_id: Mapped[str] = mapped_column(
         String(128),
@@ -45,7 +63,10 @@ class ReconstructedFlowCase(Base):
         String(150),
         nullable=True,
     )
-
+    source_version_key: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=True,
+    )
     environment: Mapped[str | None] = mapped_column(
         String(80),
         nullable=True,

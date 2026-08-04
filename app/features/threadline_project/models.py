@@ -1,11 +1,17 @@
 import uuid
 from datetime import datetime, timezone
+from typing import TYPE_CHECKING
 
 from sqlalchemy import DateTime, ForeignKey, Index, String, text
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.orm import Mapped, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.database.base import Base
+
+if TYPE_CHECKING:
+    from app.features.flow_reconstruction.models import ReconstructedFlowCase
+    from app.features.source_intelligence.models import SourceSnapshot, SourceVersion
+    from app.features.source_linking.models import SourceLink
 
 
 def utc_now() -> datetime:
@@ -19,6 +25,26 @@ class ThreadlineProject(Base):
         UUID(as_uuid=True),
         default=uuid.uuid4,
         primary_key=True,
+    )
+
+    source_snapshots: Mapped[list["SourceSnapshot"]] = relationship(
+        back_populates="project",
+        cascade="all, delete-orphan",
+    )
+
+    source_versions: Mapped[list["SourceVersion"]] = relationship(
+        back_populates="project",
+        cascade="all, delete-orphan",
+    )
+
+    reconstructed_flow_cases: Mapped[list["ReconstructedFlowCase"]] = relationship(
+        back_populates="project",
+        cascade="all, delete-orphan",
+    )
+
+    source_links: Mapped[list["SourceLink"]] = relationship(
+        back_populates="project",
+        passive_deletes=True,
     )
 
     project_name: Mapped[str] = mapped_column(

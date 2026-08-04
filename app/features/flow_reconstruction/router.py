@@ -7,6 +7,9 @@ from app.common.schemas import ApiErrorResponse, ApiResponse
 from app.features.flow_reconstruction.dependencies.flow_reconstruction_service_dep import (
     FlowReconstructionServiceDep,
 )
+from app.features.flow_reconstruction.dependencies.flow_project_id_dep import (
+    FlowProjectIdDep,
+)
 from app.features.flow_reconstruction.dependencies.flow_reconstructor_dep import (
     FlowReconstructorDep,
 )
@@ -22,7 +25,7 @@ router = APIRouter(prefix="/flow-reconstruction", tags=["Flow Reconstruction"])
     status_code=status.HTTP_200_OK,
 )
 async def reconstruct_flow(
-    project_id: Annotated[str, Path(min_length=1)],
+    project_id: FlowProjectIdDep,
     flow_id: Annotated[str, Path(min_length=1)],
     reconstructor: FlowReconstructorDep,
 ) -> ApiResponse[ReconstructedFlowCaseResponse] | JSONResponse:
@@ -51,7 +54,7 @@ async def reconstruct_flow(
     status_code=status.HTTP_200_OK,
 )
 async def reconstruct_many_flows(
-    project_id: Annotated[str, Path(min_length=1)],
+    project_id: FlowProjectIdDep,
     flow_ids: Annotated[list[str], Body(embed=True)],
     reconstructor: FlowReconstructorDep,
 ) -> ApiResponse[list[ReconstructedFlowCaseResponse]] | JSONResponse:
@@ -91,7 +94,7 @@ async def reconstruct_many_flows(
     status_code=status.HTTP_200_OK,
 )
 async def get_or_reconstruct_flow(
-    project_id: Annotated[str, Path(min_length=1)],
+    project_id: FlowProjectIdDep,
     flow_id: Annotated[str, Path(min_length=1)],
     reconstructor: FlowReconstructorDep,
 ) -> ApiResponse[ReconstructedFlowCaseResponse] | JSONResponse:
@@ -120,7 +123,7 @@ async def get_or_reconstruct_flow(
     status_code=status.HTTP_200_OK,
 )
 async def get_or_reconstruct_many_flows(
-    project_id: Annotated[str, Path(min_length=1)],
+    project_id: FlowProjectIdDep,
     flow_ids: Annotated[list[str], Body(embed=True)],
     reconstructor: FlowReconstructorDep,
 ) -> ApiResponse[list[ReconstructedFlowCaseResponse]] | JSONResponse:
@@ -160,7 +163,7 @@ async def get_or_reconstruct_many_flows(
     status_code=status.HTTP_200_OK,
 )
 async def get_case_by_project_and_flow(
-    project_id: Annotated[str, Path(min_length=1)],
+    project_id: FlowProjectIdDep,
     flow_id: Annotated[str, Path(min_length=1)],
     service: FlowReconstructionServiceDep,
 ) -> ApiResponse[ReconstructedFlowCaseResponse] | JSONResponse:
@@ -188,7 +191,7 @@ async def get_case_by_project_and_flow(
     status_code=status.HTTP_200_OK,
 )
 async def get_cases_by_project_and_flow_ids(
-    project_id: Annotated[str, Path(min_length=1)],
+    project_id: FlowProjectIdDep,
     flow_ids: Annotated[list[str], Body(embed=True)],
     service: FlowReconstructionServiceDep,
 ) -> ApiResponse[list[ReconstructedFlowCaseResponse]] | JSONResponse:
@@ -219,7 +222,7 @@ async def get_cases_by_project_and_flow_ids(
     status_code=status.HTTP_200_OK,
 )
 async def list_cases_by_project_id(
-    project_id: Annotated[str, Path(min_length=1)],
+    project_id: FlowProjectIdDep,
     service: FlowReconstructionServiceDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
@@ -235,28 +238,4 @@ async def list_cases_by_project_id(
     return ApiResponse(
         data=response_cases,
         message=f"{len(response_cases)} flow case(s) fetched.",
-    )
-
-
-@router.get(
-    "/cases/flows/{flow_id}",
-    response_model=ApiResponse[ReconstructedFlowCaseResponse],
-    status_code=status.HTTP_200_OK,
-)
-async def get_case_by_flow_id(
-    flow_id: Annotated[str, Path(min_length=1)],
-    service: FlowReconstructionServiceDep,
-) -> ApiResponse[ReconstructedFlowCaseResponse] | JSONResponse:
-    case = await service.get_case_by_flow_id(flow_id=flow_id)
-    if case is None:
-        return JSONResponse(
-            status_code=status.HTTP_404_NOT_FOUND,
-            content=ApiErrorResponse(
-                message="No reconstructed case found for this flow.",
-            ).model_dump(mode="json"),
-        )
-
-    return ApiResponse(
-        data=ReconstructedFlowCaseResponse.model_validate(case),
-        message="Flow case fetched successfully.",
     )
