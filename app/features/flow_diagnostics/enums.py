@@ -22,6 +22,8 @@ class DiagnosticResult(str, Enum):
 class DiagnosticCoverage(str, Enum):
     COMPLETE = "complete"
     PARTIAL = "partial"
+    LIMITED = "limited"
+    UNAVAILABLE = "unavailable"
 
 
 class DiagnosticEvidenceType(str, Enum):
@@ -29,3 +31,14 @@ class DiagnosticEvidenceType(str, Enum):
     RUNTIME_EVENT = "runtime_event"
     OPERATION = "operation"
     DATABASE_INSIGHT = "database_insight"
+class DiagnosticAvailability(str, Enum):
+    AVAILABLE = "available"
+    PARTIAL = "partial"
+    ABSENT = "absent"
+    UNAVAILABLE = "unavailable"
+
+
+class DiagnosticContext(str, Enum):
+    RECONSTRUCTION = "reconstruction"
+    RUNTIME_EVIDENCE = "runtime_evidence"
+    DATABASE = "database"

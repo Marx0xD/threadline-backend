@@ -5,6 +5,8 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.features.flow_diagnostics.enums import (
+    DiagnosticAvailability,
+    DiagnosticContext,
     DiagnosticCoverage,
     DiagnosticEvidenceType,
     DiagnosticItemKind,
@@ -106,7 +108,7 @@ class FlowDiagnosticReport(BaseModel):
     reconstruction_version: int = Field(gt=0)
     diagnostic_ruleset_version: int = Field(gt=0)
     evidence_hash: str = Field(min_length=1)
-
+    availability: list[DiagnosticContextAvailability]
     summary: DiagnosticSummary
     items: list[FlowDiagnosticItem]
 
@@ -144,3 +146,12 @@ class FlowDiagnosticReport(BaseModel):
             raise ValueError("summary highest_severity does not match finding items")
 
         return self
+class DiagnosticContextAvailability(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    context: DiagnosticContext
+    availability: DiagnosticAvailability
+    reason: str | None = Field(
+        default=None,
+        min_length=1,
+    )
