@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+import app.features.source_intelligence.service as service_module
 from app.features.source_intelligence.repository import (
     SourceIntelligenceRepository,
     SourceIntelligenceRepositoryError,
@@ -19,9 +20,7 @@ from app.features.source_intelligence.service import (
     SourceSnapshotServiceError,
     SourceVersionConflictError,
 )
-import app.features.source_intelligence.service as service_module
 from app.features.threadline_project.models import ThreadlineProject
-
 
 HEAD_COMMIT = "c" * 40
 

@@ -6,7 +6,6 @@ from pathlib import PurePosixPath
 from typing import Literal
 from uuid import UUID
 
-from app.features.source_intelligence.models import SourceSnapshot
 from pydantic import (
     AliasChoices,
     BaseModel,
@@ -15,6 +14,8 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+
+from app.features.source_intelligence.models import SourceSnapshot
 
 HASH_PATTERN = r"^[0-9a-fA-F]{64}$"
 COMMIT_PATTERN = r"^[0-9a-fA-F]{40,64}$"
@@ -41,7 +42,7 @@ class SourceLocationPayload(SourcePayloadBase):
     end_line: int | None = Field(default=None, ge=1)
 
     @model_validator(mode="after")
-    def validate_line_range(self) -> "SourceLocationPayload":
+    def validate_line_range(self) -> SourceLocationPayload:
         if (
             self.start_line is not None
             and self.end_line is not None
@@ -158,7 +159,7 @@ class SourceSnapshotUploadRequest(SourcePayloadBase):
         return value.lower()
 
     @model_validator(mode="after")
-    def validate_unique_file_paths(self) -> "SourceSnapshotUploadRequest":
+    def validate_unique_file_paths(self) -> SourceSnapshotUploadRequest:
         relative_paths = [source_file.relative_path for source_file in self.files]
 
         if len(relative_paths) != len(set(relative_paths)):

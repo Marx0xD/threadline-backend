@@ -3,6 +3,7 @@ import uuid
 from app.features.flow_reconstruction.builder import FlowCaseBuilder
 from app.features.flow_reconstruction.models import ReconstructedFlowCase
 from app.features.flow_reconstruction.service import FlowReconstructionService
+from app.features.flow_diagnostics.service import FlowDiagnosticService
 from app.features.runtime_evidence.service import RuntimeEvidenceService
 from app.features.source_linking.coordinator import SourceLinkingCoordinator
 
@@ -19,11 +20,13 @@ class FlowReconstructor:
         flow_case_service: FlowReconstructionService,
         builder: FlowCaseBuilder,
         source_linking_coordinator: SourceLinkingCoordinator,
+        flow_diagnostic_service: FlowDiagnosticService,
     ) -> None:
         self.runtime_evidence_service = runtime_evidence_service
         self.flow_case_service = flow_case_service
         self.builder = builder
         self.source_linking_coordinator = source_linking_coordinator
+        self.flow_diagnostic_service = flow_diagnostic_service
 
     async def reconstruct_flow(
         self,
@@ -54,6 +57,11 @@ class FlowReconstructor:
         )
 
         await self.source_linking_coordinator.handle_reconstructed_case_ready(
+            project_id=project_id,
+            flow_id=flow_id,
+        )
+
+        await self.flow_diagnostic_service.diagnose_flow(
             project_id=project_id,
             flow_id=flow_id,
         )
@@ -98,6 +106,11 @@ class FlowReconstructor:
             project_id=case.project_id,
             flow_id=case.flow_id,
         )
+        await self.flow_diagnostic_service.diagnose_flow(
+            project_id=project_id,
+            flow_id=flow_id,
+        )
+
 
         return case
 
@@ -118,6 +131,10 @@ class FlowReconstructor:
             await self.source_linking_coordinator.handle_reconstructed_case_ready(
                 project_id=case.project_id,
                 flow_id=case.flow_id,
+            )
+            await self.flow_diagnostic_service.diagnose_flow(
+                project_id=case.project_id,
+                flow_id=case.flow_id
             )
 
         for flow_id in flow_ids:

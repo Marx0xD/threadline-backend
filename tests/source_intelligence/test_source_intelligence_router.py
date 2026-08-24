@@ -9,8 +9,8 @@ import app.features.source_intelligence.router as router_module
 from app.features.source_intelligence.router import router
 from app.features.source_intelligence.schemas import (
     SourceSnapshotBatchUploadRequest,
-    SourceSnapshotResponse,
     SourceSnapshotBatchUploadResponse,
+    SourceSnapshotResponse,
 )
 from app.features.source_intelligence.service import (
     InvalidSourceSnapshotIngestionKeyError,

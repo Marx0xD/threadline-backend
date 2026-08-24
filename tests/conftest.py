@@ -12,7 +12,6 @@ from app.database.base import Base
 from app.database.model_registry import import_all_models
 from app.features.flow_reconstruction.models import ReconstructedFlowCase  # noqa: F401
 from app.features.ingestion.models import RawRuntimeEvent  # noqa: F401
-
 from app.features.threadline_project.models import (  # noqa: F401
     ThreadlineIngestionKey,
     ThreadlineProject,

@@ -7,7 +7,6 @@ import pytest
 from app.features.flow_reconstruction.builder import FlowCaseBuilder
 from app.features.ingestion.models import RawRuntimeEvent
 
-
 BASE_TIMESTAMP = datetime(2026, 1, 1, tzinfo=timezone.utc)
 
 

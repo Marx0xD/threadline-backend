@@ -21,6 +21,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.database.base import Base
 
 if TYPE_CHECKING:
+    from app.features.flow_diagnostics.model import FlowDiagnosticReportModel
     from app.features.source_linking.models import SourceLink
     from app.features.threadline_project.models import ThreadlineProject
 
@@ -48,6 +49,11 @@ class ReconstructedFlowCase(Base):
         back_populates="reconstructed_flow_case",
         uselist=False,
         passive_deletes=True,
+    )
+
+    diagnostic_reports: Mapped[list["FlowDiagnosticReportModel"]] = relationship(
+        back_populates="reconstructed_flow_case",
+        cascade="all, delete-orphan",
     )
 
     @property

@@ -13,6 +13,7 @@ from app.features.flow_reconstruction.reconstructor import (
     FlowReconstructor,
 )
 from app.features.flow_reconstruction.service import FlowReconstructionService
+from app.features.flow_diagnostics.service import FlowDiagnosticService
 from app.features.runtime_evidence.service import RuntimeEvidenceService
 from app.features.source_linking.coordinator import SourceLinkingCoordinator
 
@@ -40,6 +41,7 @@ class ReconstructorHarness:
     get_cases: AsyncMock
     builder: Mock
     coordinate: AsyncMock
+    diagnose: AsyncMock
 
 
 def make_reconstructor(
@@ -77,12 +79,18 @@ def make_reconstructor(
         SourceLinkingCoordinator,
         SimpleNamespace(handle_reconstructed_case_ready=coordinate),
     )
+    diagnose = AsyncMock()
+    diagnostic_service = cast(
+        FlowDiagnosticService,
+        SimpleNamespace(diagnose_flow=diagnose),
+    )
     return ReconstructorHarness(
         reconstructor=FlowReconstructor(
             runtime_evidence_service=runtime_evidence_service,
             flow_case_service=flow_case_service,
             builder=builder,
             source_linking_coordinator=coordinator,
+            flow_diagnostic_service=diagnostic_service,
         ),
         get_events=get_events,
         upsert_case=upsert_case,
@@ -90,6 +98,7 @@ def make_reconstructor(
         get_cases=get_cases,
         builder=builder,
         coordinate=coordinate,
+        diagnose=diagnose,
     )
 
 
@@ -132,6 +141,10 @@ async def test_reconstruct_flow_persists_coordinates_and_returns_exact_case() ->
         project_id=PROJECT_ID,
         flow_id="flow-1",
     )
+    harness.diagnose.assert_awaited_once_with(
+        project_id=PROJECT_ID,
+        flow_id="flow-1",
+    )
 
 
 @pytest.mark.asyncio
@@ -147,15 +160,23 @@ async def test_reconstruct_flow_coordinates_after_persistence() -> None:
     async def coordinate_case(**_kwargs: object) -> None:
         call_order.append("handle_reconstructed_case_ready")
 
+    async def diagnose_flow(**_kwargs: object) -> None:
+        call_order.append("diagnose_flow")
+
     harness.upsert_case.side_effect = persist_case
     harness.coordinate.side_effect = coordinate_case
+    harness.diagnose.side_effect = diagnose_flow
 
     await harness.reconstructor.reconstruct_flow(
         project_id=PROJECT_ID,
         flow_id="flow-1",
     )
 
-    assert call_order == ["upsert_case", "handle_reconstructed_case_ready"]
+    assert call_order == [
+        "upsert_case",
+        "handle_reconstructed_case_ready",
+        "diagnose_flow",
+    ]
 
 
 @pytest.mark.asyncio
@@ -178,6 +199,7 @@ async def test_reconstruct_flow_raises_when_runtime_evidence_is_missing() -> Non
     harness.builder.build_case_values.assert_not_called()
     harness.upsert_case.assert_not_awaited()
     harness.coordinate.assert_not_awaited()
+    harness.diagnose.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -201,6 +223,24 @@ async def test_reconstruct_flow_propagates_coordinator_failure_after_persistence
         project_id=PROJECT_ID,
         flow_id="flow-1",
     )
+    harness.diagnose.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_reconstruct_flow_does_not_diagnose_when_persistence_fails() -> None:
+    expected_error = RuntimeError("reconstruction persistence failed")
+    harness = make_reconstructor()
+    harness.upsert_case.side_effect = expected_error
+
+    with pytest.raises(RuntimeError) as exc_info:
+        await harness.reconstructor.reconstruct_flow(
+            project_id=PROJECT_ID,
+            flow_id="flow-1",
+        )
+
+    assert exc_info.value is expected_error
+    harness.coordinate.assert_not_awaited()
+    harness.diagnose.assert_not_awaited()
 
 
 @pytest.mark.asyncio
@@ -245,6 +285,9 @@ async def test_reconstruct_many_flows_reconstructs_and_coordinates_each_flow_in_
     assert harness.coordinate.await_args_list == [
         call(project_id=PROJECT_ID, flow_id=flow_id) for flow_id in flow_ids
     ]
+    assert harness.diagnose.await_args_list == [
+        call(project_id=PROJECT_ID, flow_id=flow_id) for flow_id in flow_ids
+    ]
 
 
 @pytest.mark.asyncio
@@ -268,6 +311,10 @@ async def test_get_or_reconstruct_flow_coordinates_and_returns_cached_case() -> 
     )
     harness.get_events.assert_not_awaited()
     harness.upsert_case.assert_not_awaited()
+    harness.diagnose.assert_awaited_once_with(
+        project_id=PROJECT_ID,
+        flow_id="flow-1",
+    )
 
 
 @pytest.mark.asyncio
@@ -291,6 +338,10 @@ async def test_get_or_reconstruct_flow_coordinates_missing_case_exactly_once() -
     )
     harness.upsert_case.assert_awaited_once()
     harness.coordinate.assert_awaited_once_with(
+        project_id=PROJECT_ID,
+        flow_id="flow-1",
+    )
+    harness.diagnose.assert_awaited_once_with(
         project_id=PROJECT_ID,
         flow_id="flow-1",
     )
@@ -344,6 +395,12 @@ async def test_get_or_reconstruct_many_coordinates_cached_and_missing_once_in_or
     ]
     assert harness.upsert_case.await_count == 2
     assert harness.coordinate.await_args_list == [
+        call(project_id=PROJECT_ID, flow_id="flow-2"),
+        call(project_id=PROJECT_ID, flow_id="flow-4"),
+        call(project_id=PROJECT_ID, flow_id="flow-1"),
+        call(project_id=PROJECT_ID, flow_id="flow-3"),
+    ]
+    assert harness.diagnose.await_args_list == [
         call(project_id=PROJECT_ID, flow_id="flow-2"),
         call(project_id=PROJECT_ID, flow_id="flow-4"),
         call(project_id=PROJECT_ID, flow_id="flow-1"),
