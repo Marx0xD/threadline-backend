@@ -39,7 +39,7 @@ def evaluate_captured_exception(
         if event_id is None:
             continue
 
-        diagnostics.append(
+    diagnostics.append(
             FlowDiagnosticItem(
                 item_id=f"error.captured_exception:{event_id}",
                 kind=DiagnosticItemKind.FINDING,

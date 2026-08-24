@@ -16,8 +16,8 @@ from app.features.source_intelligence.models import (
 from app.features.source_intelligence.schemas import SnapshotResolution
 from app.features.source_linking.models import SourceLink
 from app.features.source_linking.runtime_source_linker import (
-    RuntimeSourceLinkResult,
     RuntimeSourceLinker,
+    RuntimeSourceLinkResult,
 )
 from app.features.source_linking.service import (
     InvalidSnapshotResolutionError,

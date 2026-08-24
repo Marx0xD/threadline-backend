@@ -6,7 +6,6 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from app.main import app
 from app.features.flow_reconstruction.dependencies.flow_project_id_dep import (
     get_internal_flow_project_id,
 )
@@ -20,6 +19,7 @@ from app.features.runtime_evidence.schemas import (
     RuntimeEvidenceFlowSummary,
     RuntimeEvidenceItem,
 )
+from app.main import app
 
 
 def test_runtime_evidence_routes_are_project_scoped_with_list_contracts() -> None:

@@ -170,19 +170,23 @@ class DiagnosticRuleEvaluator:
             "error.captured_exception",
             available=errors_available,
             emitted=(
-                evaluate_captured_exception(errors=errors)
-                if errors_available
-                else None
+                evaluate_captured_exception(errors=errors) if errors_available else None
             ),
         )
 
         operation_timeline_available = operations is not None and timeline is not None
-        ordered_operations = _walk_operations(operations) if operations is not None else []
+        ordered_operations = (
+            _walk_operations(operations) if operations is not None else []
+        )
         failed_operation_items = (
             [
                 item
                 for operation in ordered_operations
-                if (item := evaluate_failed_operation(operation=operation, timeline=timeline))
+                if (
+                    item := evaluate_failed_operation(
+                        operation=operation, timeline=timeline
+                    )
+                )
                 is not None
             ]
             if operation_timeline_available
@@ -285,7 +289,9 @@ class DiagnosticRuleEvaluator:
             emitted=missing_operation_items,
         )
 
-        orphan_available = operations is not None and context.reconstruction_version is not None
+        orphan_available = (
+            operations is not None and context.reconstruction_version is not None
+        )
         orphan_items = (
             [
                 item

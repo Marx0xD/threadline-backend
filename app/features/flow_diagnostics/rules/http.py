@@ -2,14 +2,14 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.features.flow_diagnostics.schemas import (
-    DiagnosticEvidenceReference,
-    FlowDiagnosticItem,
-)
 from app.features.flow_diagnostics.enums import (
     DiagnosticEvidenceType,
     DiagnosticItemKind,
     DiagnosticSeverity,
+)
+from app.features.flow_diagnostics.schemas import (
+    DiagnosticEvidenceReference,
+    FlowDiagnosticItem,
 )
 
 

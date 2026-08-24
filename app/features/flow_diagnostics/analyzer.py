@@ -3,16 +3,6 @@ from __future__ import annotations
 from typing import Any
 from uuid import UUID
 
-from app.features.flow_diagnostics.identity import (
-    DiagnosticRunIdentity,
-    build_diagnostic_run_identity,
-)
-from app.features.flow_diagnostics.schemas import (
-    DiagnosticContextAvailability,
-    DiagnosticSummary,
-    FlowDiagnosticItem,
-    FlowDiagnosticReport,
-)
 from app.features.flow_diagnostics.enums import (
     DiagnosticAvailability,
     DiagnosticContext,
@@ -21,8 +11,23 @@ from app.features.flow_diagnostics.enums import (
     DiagnosticResult,
     DiagnosticSeverity,
 )
-from app.features.flow_diagnostics.rules.evaluator import DiagnosticEvaluationContext, DiagnosticRuleEvaluationResult, DiagnosticRuleEvaluator
-from app.features.flow_diagnostics.enums import DiagnosticContext, DiagnosticAvailability
+from app.features.flow_diagnostics.identity import (
+    DiagnosticRunIdentity,
+    build_diagnostic_run_identity,
+)
+from app.features.flow_diagnostics.rules.evaluator import (
+    DiagnosticEvaluationContext,
+    DiagnosticRuleEvaluationResult,
+    DiagnosticRuleEvaluator,
+)
+from app.features.flow_diagnostics.schemas import (
+    DiagnosticContextAvailability,
+    DiagnosticSummary,
+    FlowDiagnosticItem,
+    FlowDiagnosticReport,
+)
+
+
 class FlowDiagnosticAnalyzer:
     """
     Pure deterministic flow diagnostic analyzer.
@@ -36,7 +41,7 @@ class FlowDiagnosticAnalyzer:
     - return FlowDiagnosticReport
 
     """
-    
+
     def __init__(self, *, rule_evaluator: DiagnosticRuleEvaluator) -> None:
         self._rule_evaluator = rule_evaluator
 
@@ -67,12 +72,10 @@ class FlowDiagnosticAnalyzer:
             case_file=case_file,
             runtime_events=runtime_events,
         )
-        coverage = self._derive_coverage(
-            availability=availability)
+        coverage = self._derive_coverage(availability=availability)
         summary = self._build_summary(
             items=items,
             coverage=coverage,
-            
         )
         return FlowDiagnosticReport(
             reconstructed_flow_case_id=reconstructed_flow_case_id,
@@ -107,9 +110,7 @@ class FlowDiagnosticAnalyzer:
             errors=case_file.get("errors"),
             database=case_file.get("db"),
             http_status_code=(
-                request.get("http_status_code")
-                if request is not None
-                else None
+                request.get("http_status_code") if request is not None else None
             ),
             runtime_events=runtime_events,
         )
@@ -147,21 +148,15 @@ class FlowDiagnosticAnalyzer:
         )
 
         reconstruction_available = all(
-            value is not _MISSING
-            for value in reconstruction_values
+            value is not _MISSING for value in reconstruction_values
         )
 
-        reconstruction_partial = (
-            not reconstruction_available
-            and any(
-                value is not _MISSING
-                for value in reconstruction_values
-            )
+        reconstruction_partial = not reconstruction_available and any(
+            value is not _MISSING for value in reconstruction_values
         )
 
         database_available = (
-            isinstance(database, dict)
-            and database.get("telemetry_present") is True
+            isinstance(database, dict) and database.get("telemetry_present") is True
         )
 
         runtime_evidence_available = runtime_events is not None
@@ -226,12 +221,12 @@ class FlowDiagnosticAnalyzer:
             )
 
         return availability
+
     def _build_summary(
         self,
         *,
         items: list[FlowDiagnosticItem],
         coverage: DiagnosticCoverage,
-        
     ) -> DiagnosticSummary:
         """
         Derive deterministic report summary from emitted items.
@@ -241,22 +236,27 @@ class FlowDiagnosticAnalyzer:
             DiagnosticSeverity.WARNING: 1,
             DiagnosticSeverity.ERROR: 2,
             DiagnosticSeverity.CRITICAL: 3,
-
-     }
+        }
         finding_items = [
-        item
-        for item in items
-        if item.kind is DiagnosticItemKind.FINDING
+            item for item in items if item.kind is DiagnosticItemKind.FINDING
         ]
         highest_severity = max(
             (item.severity for item in finding_items),
             key=_SEVERITY_ORDER.__getitem__,
             default=None,
         )
-        observation_count = len([item for item in items if item.kind is DiagnosticItemKind.OBSERVATION])
-        context_gap_count = len([item for item in items if item.kind is DiagnosticItemKind.CONTEXT_GAP])
-        finding_count = len([item for item in items if item.kind is DiagnosticItemKind.FINDING])
-        context_gap_count = len([item for item in items if item.kind is DiagnosticItemKind.CONTEXT_GAP])
+        observation_count = len(
+            [item for item in items if item.kind is DiagnosticItemKind.OBSERVATION]
+        )
+        context_gap_count = len(
+            [item for item in items if item.kind is DiagnosticItemKind.CONTEXT_GAP]
+        )
+        finding_count = len(
+            [item for item in items if item.kind is DiagnosticItemKind.FINDING]
+        )
+        context_gap_count = len(
+            [item for item in items if item.kind is DiagnosticItemKind.CONTEXT_GAP]
+        )
         result = (
             DiagnosticResult.ISSUES_DETECTED
             if finding_count > 0
@@ -269,8 +269,8 @@ class FlowDiagnosticAnalyzer:
             finding_count=finding_count,
             highest_severity=highest_severity,
             coverage=coverage,
-        )  
-        
+        )
+
     def _derive_coverage(
         self,
         *,
@@ -313,6 +313,7 @@ class FlowDiagnosticAnalyzer:
             return DiagnosticCoverage.PARTIAL
 
         return DiagnosticCoverage.COMPLETE
+
     def _build_run_identity(
         self,
         *,

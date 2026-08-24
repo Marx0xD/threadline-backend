@@ -5,7 +5,7 @@ import pytest
 
 from app.features.ingestion.classifier import EventClassifier
 from app.features.ingestion.extractor import EventExtractor, ExtractedRuntimeEvent
-from app.features.ingestion.normalizer import Normalizer, NormalizedEvent
+from app.features.ingestion.normalizer import NormalizedEvent, Normalizer
 from app.features.ingestion.schemas import (
     DatabaseFingerprintSummary,
     DatabaseQuery,
