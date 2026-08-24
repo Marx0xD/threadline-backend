@@ -110,6 +110,36 @@ async def test_create_persists_diagnostic_report(db_session) -> None:
 
 
 @pytest.mark.asyncio
+async def test_report_payload_preserves_nested_evidence_references(db_session) -> None:
+    project = await _create_project(db_session)
+    case = await _create_case(db_session, project=project)
+    values = _create_values(case=case, project=project)
+    values["report_payload"] = {
+        "items": [
+            {
+                "evidence_references": [
+                    {
+                        "evidence_type": "database_insight",
+                        "record_id": "event-1",
+                        "path": "raw_event.database.insights[0]",
+                    }
+                ]
+            }
+        ]
+    }
+    repository = FlowDiagnosticReportRepository(db_session)
+    created = await repository.create(**values)
+
+    fetched = await repository.get_by_id(
+        project_id=project.id,
+        report_id=created.id,
+    )
+
+    assert fetched is not None
+    assert fetched.report_payload == values["report_payload"]
+
+
+@pytest.mark.asyncio
 async def test_get_by_id_returns_correct_report(db_session) -> None:
     project = await _create_project(db_session)
     case = await _create_case(db_session, project=project)
@@ -292,6 +322,40 @@ async def test_list_for_flow_is_newest_first_and_paginated(db_session) -> None:
     )
 
     assert [report.id for report in fetched] == [reports[1].id]
+
+
+@pytest.mark.asyncio
+async def test_list_for_flow_is_scoped_by_project_and_flow(db_session) -> None:
+    project = await _create_project(db_session, name="Target")
+    other_project = await _create_project(db_session, name="Other")
+    target_case = await _create_case(
+        db_session, project=project, flow_id="target-flow"
+    )
+    other_flow_case = await _create_case(
+        db_session, project=project, flow_id="other-flow"
+    )
+    other_project_case = await _create_case(
+        db_session, project=other_project, flow_id="target-flow"
+    )
+    repository = FlowDiagnosticReportRepository(db_session)
+    target = await repository.create(
+        **_create_values(case=target_case, project=project)
+    )
+    await repository.create(
+        **_create_values(case=other_flow_case, project=project)
+    )
+    await repository.create(
+        **_create_values(case=other_project_case, project=other_project)
+    )
+
+    fetched = await repository.list_for_flow(
+        project_id=project.id,
+        flow_id="target-flow",
+        limit=50,
+        offset=0,
+    )
+
+    assert [report.id for report in fetched] == [target.id]
 
 
 @pytest.mark.asyncio

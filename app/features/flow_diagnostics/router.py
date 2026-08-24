@@ -6,6 +6,9 @@ from uuid import UUID
 from app.features.flow_diagnostics.dependencies.flow_diagnostic_dep import (
     FlowDiagnosticServiceDep,
 )
+from app.features.flow_reconstruction.dependencies.flow_project_id_dep import (
+    FlowProjectIdDep,
+)
 from app.common.schemas import ApiResponse
 from app.features.flow_diagnostics.schemas import FlowDiagnosticReport
 from app.features.flow_diagnostics.service import (
@@ -27,7 +30,7 @@ router = APIRouter(
 )
 async def diagnose_flow(
     *,
-    project_id: UUID,
+    project_id: FlowProjectIdDep,
     flow_id: str,
     service: FlowDiagnosticServiceDep,
 ) -> ApiResponse:
@@ -67,7 +70,7 @@ async def diagnose_flow(
 )
 async def get_latest_diagnostic_report(
     *,
-    project_id: UUID,
+    project_id: FlowProjectIdDep,
     flow_id: str,
     service: FlowDiagnosticServiceDep,
 ) -> ApiResponse:
@@ -110,7 +113,7 @@ async def get_latest_diagnostic_report(
 )
 async def get_diagnostic_report_by_id(
     *,
-    project_id: UUID,
+    project_id: FlowProjectIdDep,
     report_id: UUID,
     service: FlowDiagnosticServiceDep,
 ) -> ApiResponse[FlowDiagnosticReport]:
@@ -139,7 +142,7 @@ async def get_diagnostic_report_by_id(
 )
 async def list_diagnostic_reports_for_flow(
     *,
-    project_id: UUID,
+    project_id: FlowProjectIdDep,
     flow_id: str,
     service: FlowDiagnosticServiceDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
@@ -170,7 +173,7 @@ async def list_diagnostic_reports_for_flow(
 )
 async def list_diagnostic_reports_for_project(
     *,
-    project_id: UUID,
+    project_id: FlowProjectIdDep,
     service: FlowDiagnosticServiceDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,

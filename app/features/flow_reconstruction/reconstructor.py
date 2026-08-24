@@ -132,6 +132,10 @@ class FlowReconstructor:
                 project_id=case.project_id,
                 flow_id=case.flow_id,
             )
+            await self.flow_diagnostic_service.diagnose_flow(
+                project_id=case.project_id,
+                flow_id=case.flow_id
+            )
 
         for flow_id in flow_ids:
             if flow_id not in cases_by_flow_id:

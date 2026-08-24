@@ -311,7 +311,10 @@ async def test_get_or_reconstruct_flow_coordinates_and_returns_cached_case() -> 
     )
     harness.get_events.assert_not_awaited()
     harness.upsert_case.assert_not_awaited()
-    harness.diagnose.assert_not_awaited()
+    harness.diagnose.assert_awaited_once_with(
+        project_id=PROJECT_ID,
+        flow_id="flow-1",
+    )
 
 
 @pytest.mark.asyncio
@@ -398,6 +401,8 @@ async def test_get_or_reconstruct_many_coordinates_cached_and_missing_once_in_or
         call(project_id=PROJECT_ID, flow_id="flow-3"),
     ]
     assert harness.diagnose.await_args_list == [
+        call(project_id=PROJECT_ID, flow_id="flow-2"),
+        call(project_id=PROJECT_ID, flow_id="flow-4"),
         call(project_id=PROJECT_ID, flow_id="flow-1"),
         call(project_id=PROJECT_ID, flow_id="flow-3"),
     ]

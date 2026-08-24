@@ -69,6 +69,7 @@ def _report(**overrides: Any) -> dict[str, Any]:
         "reconstruction_version": 1,
         "diagnostic_ruleset_version": 1,
         "evidence_hash": "a" * 64,
+        "availability": [],
         "summary": _summary(),
         "items": [_diagnostic_item()],
     }
@@ -91,7 +92,10 @@ def _report(**overrides: Any) -> dict[str, Any]:
             DiagnosticResult,
             {"no_issues_detected", "issues_detected"},
         ),
-        (DiagnosticCoverage, {"complete", "partial"}),
+        (
+            DiagnosticCoverage,
+            {"complete", "partial", "limited", "unavailable"},
+        ),
         (
             DiagnosticEvidenceType,
             {
@@ -486,6 +490,7 @@ def test_contracts_expose_only_declared_provider_neutral_fields() -> None:
         "reconstruction_version",
         "diagnostic_ruleset_version",
         "evidence_hash",
+        "availability",
         "summary",
         "items",
     }

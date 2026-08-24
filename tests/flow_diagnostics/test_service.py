@@ -326,6 +326,48 @@ def test_deserialize_report_reconstructs_valid_schema() -> None:
     assert result.summary.result is DiagnosticResult.NO_ISSUES_DETECTED
 
 
+def test_deserialize_report_preserves_summary_and_evidence_references() -> None:
+    service, *_ = _service()
+    payload = _report_payload(
+        summary={
+            "result": "issues_detected",
+            "coverage": "partial",
+            "highest_severity": "warning",
+            "finding_count": 1,
+            "observation_count": 0,
+            "context_gap_count": 0,
+        },
+        items=[
+            {
+                "item_id": "database.slow_query:event-1:insight-0",
+                "kind": "finding",
+                "rule_id": "database.slow_query",
+                "rule_version": 1,
+                "severity": "warning",
+                "title": "Slow query",
+                "description": "The SDK reported a slow query.",
+                "evidence_references": [
+                    {
+                        "evidence_type": "database_insight",
+                        "record_id": "event-1",
+                        "path": "raw_event.database.insights[0]",
+                    }
+                ],
+            }
+        ],
+    )
+
+    report = service._deserialize_report(
+        persisted_report=SimpleNamespace(report_payload=payload)
+    )
+
+    assert report.summary.coverage is DiagnosticCoverage.PARTIAL
+    assert report.summary.highest_severity is DiagnosticSeverity.WARNING
+    reference = report.items[0].evidence_references[0]
+    assert reference.record_id == "event-1"
+    assert reference.path == "raw_event.database.insights[0]"
+
+
 @pytest.mark.asyncio
 async def test_persist_report_passes_complete_report_values() -> None:
     service, _, diagnostic_repository, _, _, _ = _service()

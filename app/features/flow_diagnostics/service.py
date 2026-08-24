@@ -71,7 +71,7 @@ class FlowDiagnosticService:
         - return it
         """
         reconstructed_flow_case = (
-            await self.reconstructed_flow_repository.get_by_project_and_flow_id(
+            await self.reconstructed_flow_repository.get_case_by_project_and_flow(
                 project_id=project_id,
                 flow_id=flow_id,
             )
