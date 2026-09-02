@@ -11,5 +11,5 @@ class ArtifactType(str,Enum):
     DATABASE_QUERY = "database_query"
     DATABASE_SCOPE = "database_scope"
     FLOW_DIAGNOSTIC = "flow_diagnostic"
-    FAILURE_SUMMARY  = "fallure_summary"
+    FAILURE_SUMMARY  = "failure_summary"
     CACHED_FAILURE_EVIDENCE = "cached_failure_evidence"
