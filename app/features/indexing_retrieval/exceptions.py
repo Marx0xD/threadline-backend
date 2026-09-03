@@ -12,3 +12,15 @@ class IndexedDocumentPersistenceError(IndexedDocumentError):
 
 class IndexedDocumentConflictError(IndexedDocumentError):
     """Raised when an indexed document violates an identity constraint."""
+
+
+class IndexingJobError(IndexingRetrievalError):
+    """Base exception for indexing job operations."""
+
+
+class IndexingJobPersistenceError(IndexingJobError):
+    """Raised when an indexing job database operation fails."""
+
+
+class IndexingJobConflictError(IndexingJobError):
+    """Raised when an indexing job violates a database constraint."""

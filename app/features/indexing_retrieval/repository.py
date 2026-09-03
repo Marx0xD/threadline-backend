@@ -4,12 +4,17 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.features.indexing_retrieval.enums import ArtifactType
+from app.features.indexing_retrieval.enums import (
+    ArtifactType,
+    IndexingJobStatus,
+)
 from app.features.indexing_retrieval.exceptions import (
     IndexedDocumentConflictError,
     IndexedDocumentPersistenceError,
+    IndexingJobConflictError,
+    IndexingJobPersistenceError,
 )
-from app.features.indexing_retrieval.models import IndexedDocument
+from app.features.indexing_retrieval.models import IndexedDocument, IndexingJob
 
 
 class IndexedDocumentRepository:
@@ -117,4 +122,133 @@ class IndexedDocumentRepository:
 
             raise IndexedDocumentPersistenceError(
                 "Failed to delete indexed document."
+            ) from e
+            
+            
+
+class IndexingJobRepository:
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def get_by_id(
+        self,
+        job_id: uuid.UUID,
+    ) -> IndexingJob | None:
+        try:
+            query = select(IndexingJob).where(
+                IndexingJob.id == job_id
+            )
+
+            result = await self.db.execute(query)
+            return result.scalar_one_or_none()
+
+        except Exception as e:
+            raise IndexingJobPersistenceError(
+                "Failed to retrieve indexing job by ID."
+            ) from e
+
+    async def get_by_artifact(
+        self,
+        project_id: uuid.UUID,
+        artifact_type: ArtifactType,
+        artifact_id: uuid.UUID,
+    ) -> list[IndexingJob]:
+        try:
+            query = (
+                select(IndexingJob)
+                .where(
+                    IndexingJob.project_id == project_id,
+                    IndexingJob.artifact_type == artifact_type,
+                    IndexingJob.artifact_id == artifact_id,
+                )
+                .order_by(IndexingJob.created_at.desc())
+            )
+
+            result = await self.db.execute(query)
+            return list(result.scalars().all())
+
+        except Exception as e:
+            raise IndexingJobPersistenceError(
+                "Failed to retrieve indexing jobs by artifact."
+            ) from e
+
+    async def get_by_status(
+        self,
+        status: IndexingJobStatus,
+        limit: int = 100,
+    ) -> list[IndexingJob]:
+        try:
+            query = (
+                select(IndexingJob)
+                .where(IndexingJob.status == status)
+                .order_by(IndexingJob.created_at.asc())
+                .limit(limit)
+            )
+
+            result = await self.db.execute(query)
+            return list(result.scalars().all())
+
+        except Exception as e:
+            raise IndexingJobPersistenceError(
+                "Failed to retrieve indexing jobs by status."
+            ) from e
+
+    async def create(
+        self,
+        job: IndexingJob,
+    ) -> IndexingJob:
+        try:
+            self.db.add(job)
+
+            await self.db.commit()
+            await self.db.refresh(job)
+
+            return job
+
+        except IntegrityError as e:
+            await self.db.rollback()
+            raise IndexingJobConflictError(
+                "Indexing job violates a database integrity constraint."
+            ) from e
+
+        except Exception as e:
+            await self.db.rollback()
+            raise IndexingJobPersistenceError(
+                "Failed to create indexing job."
+            ) from e
+
+    async def update(
+        self,
+        job: IndexingJob,
+    ) -> IndexingJob:
+        try:
+            await self.db.commit()
+            await self.db.refresh(job)
+
+            return job
+
+        except IntegrityError as e:
+            await self.db.rollback()
+            raise IndexingJobConflictError(
+                "Indexing job violates a database integrity constraint."
+            ) from e
+
+        except Exception as e:
+            await self.db.rollback()
+            raise IndexingJobPersistenceError(
+                "Failed to update indexing job."
+            ) from e
+
+    async def delete(
+        self,
+        job: IndexingJob,
+    ) -> None:
+        try:
+            await self.db.delete(job)
+            await self.db.commit()
+
+        except Exception as e:
+            await self.db.rollback()
+            raise IndexingJobPersistenceError(
+                "Failed to delete indexing job."
             ) from e

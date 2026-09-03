@@ -13,3 +13,9 @@ class ArtifactType(str,Enum):
     FLOW_DIAGNOSTIC = "flow_diagnostic"
     FAILURE_SUMMARY  = "failure_summary"
     CACHED_FAILURE_EVIDENCE = "cached_failure_evidence"
+
+class IndexingJobStatus(str, Enum):
+    PENDING = "pending"
+    RUNNING = "running"
+    COMPLETED = "completed"
+    FAILED = "failed"
