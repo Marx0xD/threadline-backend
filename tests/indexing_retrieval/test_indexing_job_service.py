@@ -53,8 +53,26 @@ async def test_create_job_persists_pending_job():
     assert job.project_id == PROJECT_ID
     assert job.artifact_type == ArtifactType.SOURCE_SYMBOL
     assert job.artifact_id == ARTIFACT_ID
+    assert job.artifact_path is None
     assert job.status == IndexingJobStatus.PENDING
     assert job.attempts == 0
+
+
+@pytest.mark.asyncio
+async def test_create_job_propagates_artifact_path():
+    service, repository = _service()
+    repository.create.side_effect = lambda job: job
+    artifact_path = "raw_event.database.insights[0]"
+
+    job = await service.create_job(
+        project_id=PROJECT_ID,
+        artifact_type=ArtifactType.DATABASE_INSIGHT,
+        artifact_id=ARTIFACT_ID,
+        artifact_path=artifact_path,
+    )
+
+    repository.create.assert_awaited_once_with(job)
+    assert job.artifact_path == artifact_path
 
 
 @pytest.mark.asyncio

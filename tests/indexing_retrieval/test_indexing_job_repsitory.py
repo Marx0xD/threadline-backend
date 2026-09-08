@@ -54,8 +54,22 @@ async def test_create_persists_and_returns_job(db_session):
     assert index_job.project_id == job.project_id
     assert index_job.artifact_type == job.artifact_type
     assert index_job.artifact_id == job.artifact_id
+    assert index_job.artifact_path is None
     assert index_job.status == job.status
     assert index_job.attempts == job.attempts
+
+
+@pytest.mark.asyncio
+async def test_create_persists_artifact_path(db_session):
+    project = await _create_project(db_session)
+    repo = IndexingJobRepository(db_session)
+    artifact_path = "raw_event.database.summary.insights[1]"
+
+    job = await repo.create(_job(project.id, artifact_path=artifact_path))
+    persisted = await repo.get_by_id(job.id)
+
+    assert persisted is not None
+    assert persisted.artifact_path == artifact_path
 
 
 @pytest.mark.asyncio

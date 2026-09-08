@@ -34,6 +34,7 @@ def _document(project_id, **overrides) -> IndexedDocument:
         "project_id": project_id,
         "artifact_type": ArtifactType.SOURCE_SYMBOL,
         "artifact_id": uuid4(),
+        "artifact_path": None,
         "semantic_text": "Processes a payment request.",
         "representation_version": 1,
         "content_hash": "a" * 64,
@@ -61,6 +62,7 @@ async def test_create_persists_and_returns_document_with_generated_fields(db_ses
     assert created is document
     assert saved.id == created.id
     assert saved.semantic_text == "Processes a payment request."
+    assert saved.artifact_path is None
     assert created.id is not None
     assert created.indexed_at is not None
     assert created.created_at is not None
@@ -96,6 +98,7 @@ async def test_get_by_artifact_matches_complete_identity(db_session):
         created.project_id,
         created.artifact_type,
         created.artifact_id,
+        created.artifact_path,
     )
 
     assert found is not None
@@ -105,7 +108,7 @@ async def test_get_by_artifact_matches_complete_identity(db_session):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "mismatched_component",
-    ["project_id", "artifact_type", "artifact_id"],
+    ["project_id", "artifact_type", "artifact_id", "artifact_path"],
 )
 async def test_get_by_artifact_returns_none_when_identity_component_differs(
     db_session,
@@ -119,11 +122,13 @@ async def test_get_by_artifact_returns_none_when_identity_component_differs(
         "project_id": created.project_id,
         "artifact_type": created.artifact_type,
         "artifact_id": created.artifact_id,
+        "artifact_path": created.artifact_path,
     }
     replacements = {
         "project_id": other_project.id,
         "artifact_type": ArtifactType.SOURCE_ROUTE,
         "artifact_id": uuid4(),
+        "artifact_path": "raw_event.database.insights[0]",
     }
     identity[mismatched_component] = replacements[mismatched_component]
 
@@ -133,7 +138,7 @@ async def test_get_by_artifact_returns_none_when_identity_component_differs(
 
 
 @pytest.mark.asyncio
-async def test_create_duplicate_artifact_identity_raises_conflict(db_session):
+async def test_create_duplicate_top_level_artifact_raises_conflict(db_session):
     repo = IndexedDocumentRepository(db_session)
     project = await _create_project(db_session)
     artifact_id = uuid4()
@@ -141,6 +146,98 @@ async def test_create_duplicate_artifact_identity_raises_conflict(db_session):
 
     with pytest.raises(IndexedDocumentConflictError):
         await repo.create(_document(project.id, artifact_id=artifact_id))
+
+
+@pytest.mark.asyncio
+async def test_create_and_get_nested_artifact_by_explicit_path(db_session):
+    repo = IndexedDocumentRepository(db_session)
+    project = await _create_project(db_session)
+    artifact_path = "raw_event.database.insights[0]"
+    created = await repo.create(
+        _document(
+            project.id,
+            artifact_type=ArtifactType.DATABASE_INSIGHT,
+            artifact_path=artifact_path,
+        )
+    )
+
+    found = await repo.get_by_artifact(
+        created.project_id,
+        created.artifact_type,
+        created.artifact_id,
+        artifact_path,
+    )
+
+    assert found is not None
+    assert found.id == created.id
+    assert found.artifact_path == artifact_path
+
+
+@pytest.mark.asyncio
+async def test_same_parent_artifact_with_different_paths_can_coexist(db_session):
+    repo = IndexedDocumentRepository(db_session)
+    project = await _create_project(db_session)
+    artifact_id = uuid4()
+    first = await repo.create(
+        _document(
+            project.id,
+            artifact_type=ArtifactType.DATABASE_INSIGHT,
+            artifact_id=artifact_id,
+            artifact_path="raw_event.database.insights[0]",
+        )
+    )
+    second = await repo.create(
+        _document(
+            project.id,
+            artifact_type=ArtifactType.DATABASE_INSIGHT,
+            artifact_id=artifact_id,
+            artifact_path="raw_event.database.insights[1]",
+        )
+    )
+    found_first = await repo.get_by_artifact(
+        project.id,
+        ArtifactType.DATABASE_INSIGHT,
+        artifact_id,
+        "raw_event.database.insights[0]",
+    )
+    found_second = await repo.get_by_artifact(
+        project.id,
+        ArtifactType.DATABASE_INSIGHT,
+        artifact_id,
+        "raw_event.database.insights[1]",
+    )
+
+    assert first.id != second.id
+    assert found_first is not None
+    assert found_first.id == first.id
+    assert found_second is not None
+    assert found_second.id == second.id
+
+
+@pytest.mark.asyncio
+async def test_duplicate_nested_artifact_path_raises_conflict(db_session):
+    repo = IndexedDocumentRepository(db_session)
+    project = await _create_project(db_session)
+    artifact_id = uuid4()
+    artifact_path = "raw_event.database.scope.insights[0]"
+    await repo.create(
+        _document(
+            project.id,
+            artifact_type=ArtifactType.DATABASE_INSIGHT,
+            artifact_id=artifact_id,
+            artifact_path=artifact_path,
+        )
+    )
+
+    with pytest.raises(IndexedDocumentConflictError):
+        await repo.create(
+            _document(
+                project.id,
+                artifact_type=ArtifactType.DATABASE_INSIGHT,
+                artifact_id=artifact_id,
+                artifact_path=artifact_path,
+            )
+        )
 
 
 @pytest.mark.asyncio

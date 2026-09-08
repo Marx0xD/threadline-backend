@@ -37,6 +37,7 @@ class IndexingService:
             project_id=artifact.project_id,
             artifact_type=artifact.payload.artifact_type,
             artifact_id=artifact.artifact_id,
+            artifact_path=artifact.artifact_path,
         )
         if (
             existing_document
@@ -59,6 +60,7 @@ class IndexingService:
             existing_document.source_snapshot_id = artifact.source_snapshot_id
             existing_document.source_version_key = artifact.source_version_key
             existing_document.flow_id = artifact.flow_id
+            existing_document.artifact_path = artifact.artifact_path
             existing_document.indexed_at = utc_now()
 
             return await self.repository.update(existing_document)
@@ -67,6 +69,7 @@ class IndexingService:
             project_id=artifact.project_id,
             artifact_type=artifact.payload.artifact_type,
             artifact_id=artifact.artifact_id,
+            artifact_path=artifact.artifact_path,
             semantic_text=semantic_text,
             representation_version=self.builder.VERSION,
             content_hash=content_hash,

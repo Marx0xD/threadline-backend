@@ -17,11 +17,13 @@ class IndexingJobService:
         project_id: uuid.UUID,
         artifact_type: ArtifactType,
         artifact_id: uuid.UUID,
+        artifact_path: str | None = None,
     ) -> IndexingJob:
         job = IndexingJob(
             project_id=project_id,
             artifact_type=artifact_type,
             artifact_id=artifact_id,
+            artifact_path=artifact_path,
             status=IndexingJobStatus.PENDING,
             attempts=0,
         )

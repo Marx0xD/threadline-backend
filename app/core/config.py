@@ -9,6 +9,7 @@ class Settings(BaseSettings):
 
     database_url: str
     threadline_ingestion_key_secret: str
+    redis_url: str
 
     model_config = SettingsConfigDict(
         env_file=".env",

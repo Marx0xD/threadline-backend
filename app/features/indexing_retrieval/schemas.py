@@ -1,6 +1,6 @@
 
 import uuid
-from typing import Annotated, Literal, Union
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -55,6 +55,7 @@ IndexablePayload = Annotated[
 class IndexableArtifact(BaseModel):
     project_id: uuid.UUID
     artifact_id: uuid.UUID
+    artifact_path: str | None = None
 
     source_snapshot_id: uuid.UUID | None = None
     source_version_key: uuid.UUID | None = None

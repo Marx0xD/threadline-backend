@@ -30,7 +30,9 @@ class IndexedDocument(Base):
             "project_id",
             "artifact_type",
             "artifact_id",
+            "artifact_path",
             name="uq_indexed_document_artifact",
+            postgresql_nulls_not_distinct=True,
         ),
     )
 
@@ -112,6 +114,7 @@ class IndexedDocument(Base):
         nullable=True,
         index=True,
     )
+    artifact_path: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     flow_id: Mapped[str | None] = mapped_column(
         String,
@@ -137,8 +140,6 @@ class IndexedDocument(Base):
         onupdate=utc_now,
         nullable=False,
     )
-    
-
 
 
 class IndexingJob(Base):
@@ -155,6 +156,7 @@ class IndexingJob(Base):
         ForeignKey("threadline_project.id", ondelete="CASCADE"),
         nullable=False,
     )
+    artifact_path: Mapped[str | None] = mapped_column(Text, nullable=True)
 
     artifact_type: Mapped[ArtifactType] = mapped_column(
         SQLEnum(

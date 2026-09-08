@@ -43,12 +43,14 @@ class IndexedDocumentRepository:
         project_id: uuid.UUID,
         artifact_type: ArtifactType,
         artifact_id: uuid.UUID,
+        artifact_path: str | None = None,
     ) -> IndexedDocument | None:
         try:
             query = select(IndexedDocument).where(
                 IndexedDocument.project_id == project_id,
                 IndexedDocument.artifact_type == artifact_type,
                 IndexedDocument.artifact_id == artifact_id,
+                IndexedDocument.artifact_path == artifact_path,
             )
 
             result = await self.db.execute(query)

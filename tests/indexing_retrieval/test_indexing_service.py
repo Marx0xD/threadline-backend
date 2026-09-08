@@ -15,6 +15,7 @@ from app.features.indexing_retrieval.representations import (
     SemanticRepresentationBuilder,
 )
 from app.features.indexing_retrieval.schemas import (
+    DatabaseInsightPayload,
     IndexableArtifact,
     SourceSymbolPayload,
 )
@@ -28,10 +29,11 @@ SEMANTIC_TEXT = "artifact_type: source_symbol\nname: process_payment"
 EMBEDDING = [0.5] * 1024
 
 
-def _artifact() -> IndexableArtifact:
+def _artifact(*, artifact_path: str | None = None) -> IndexableArtifact:
     return IndexableArtifact(
         project_id=PROJECT_ID,
         artifact_id=ARTIFACT_ID,
+        artifact_path=artifact_path,
         source_snapshot_id=SNAPSHOT_ID,
         source_version_key=SOURCE_VERSION_KEY,
         flow_id="flow-123",
@@ -49,6 +51,7 @@ def _document(**overrides) -> IndexedDocument:
         "project_id": PROJECT_ID,
         "artifact_type": ArtifactType.SOURCE_SYMBOL,
         "artifact_id": ARTIFACT_ID,
+        "artifact_path": None,
         "semantic_text": SEMANTIC_TEXT,
         "representation_version": 3,
         "content_hash": hashlib.sha256(SEMANTIC_TEXT.encode("utf-8")).hexdigest(),
@@ -90,9 +93,16 @@ async def test_index_new_artifact_builds_embeds_and_creates_document():
     embedding_service.embed.assert_called_once_with(SEMANTIC_TEXT)
     repository.create.assert_awaited_once_with(result)
     repository.update.assert_not_awaited()
+    repository.get_by_artifact.assert_awaited_once_with(
+        project_id=PROJECT_ID,
+        artifact_type=ArtifactType.SOURCE_SYMBOL,
+        artifact_id=ARTIFACT_ID,
+        artifact_path=None,
+    )
     assert result.project_id == PROJECT_ID
     assert result.artifact_type == ArtifactType.SOURCE_SYMBOL
     assert result.artifact_id == ARTIFACT_ID
+    assert result.artifact_path is None
     assert result.semantic_text == SEMANTIC_TEXT
     assert result.representation_version == 3
     assert result.content_hash == hashlib.sha256(
@@ -104,6 +114,33 @@ async def test_index_new_artifact_builds_embeds_and_creates_document():
     assert result.source_snapshot_id == SNAPSHOT_ID
     assert result.source_version_key == SOURCE_VERSION_KEY
     assert result.flow_id == "flow-123"
+
+
+@pytest.mark.asyncio
+async def test_index_new_nested_artifact_passes_path_to_lookup_and_create():
+    service, repository, _, _ = _service()
+    artifact_path = "raw_event.database.summary.insights[1]"
+    artifact = IndexableArtifact(
+        project_id=PROJECT_ID,
+        artifact_id=ARTIFACT_ID,
+        artifact_path=artifact_path,
+        payload=DatabaseInsightPayload(
+            artifact_type=ArtifactType.DATABASE_INSIGHT,
+            insight_type="slow_query",
+            description="Repeated slow query",
+        ),
+    )
+
+    result = await service.index(artifact)
+
+    repository.get_by_artifact.assert_awaited_once_with(
+        project_id=PROJECT_ID,
+        artifact_type=ArtifactType.DATABASE_INSIGHT,
+        artifact_id=ARTIFACT_ID,
+        artifact_path=artifact_path,
+    )
+    repository.create.assert_awaited_once_with(result)
+    assert result.artifact_path == artifact_path
 
 
 @pytest.mark.asyncio
@@ -121,7 +158,9 @@ async def test_index_unchanged_document_skips_embedding_and_persistence():
 
 @pytest.mark.asyncio
 async def test_index_changed_semantic_content_reembeds_and_updates(monkeypatch):
+    artifact_path = "raw_event.database.insights[0]"
     existing = _document(
+        artifact_path="stale.path",
         semantic_text="old semantic text",
         content_hash=hashlib.sha256(b"old semantic text").hexdigest(),
     )
@@ -129,7 +168,7 @@ async def test_index_changed_semantic_content_reembeds_and_updates(monkeypatch):
     indexed_at = datetime(2026, 1, 1, 10, 0, tzinfo=timezone.utc)
     monkeypatch.setattr(indexing_service_module, "utc_now", lambda: indexed_at)
 
-    result = await service.index(_artifact())
+    result = await service.index(_artifact(artifact_path=artifact_path))
 
     assert result is existing
     embedding_service.embed.assert_called_once_with(SEMANTIC_TEXT)
@@ -140,6 +179,7 @@ async def test_index_changed_semantic_content_reembeds_and_updates(monkeypatch):
         SEMANTIC_TEXT.encode("utf-8")
     ).hexdigest()
     assert existing.embedding == EMBEDDING
+    assert existing.artifact_path == artifact_path
     assert existing.indexed_at == indexed_at
 
 

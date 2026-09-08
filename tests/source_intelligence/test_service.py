@@ -148,6 +148,9 @@ async def test_batch_accepts_several_new_snapshots_with_one_key_lookup_and_commi
     assert len(repo.persist_calls) == 1
     assert len(repo.persist_calls[0].snapshot_rows) == 2
     assert len(repo.persist_calls[0].source_version_rows) == 2
+    assert result.created_source_symbol_ids == tuple(
+        row["id"] for row in repo.persist_calls[0].symbol_rows
+    )
     assert db.commit_count == 1
 
 
