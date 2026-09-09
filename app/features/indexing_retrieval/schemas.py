@@ -62,3 +62,19 @@ class IndexableArtifact(BaseModel):
     flow_id: str | None = None
 
     payload: IndexablePayload
+    
+class RetrievalResult(BaseModel):
+    indexed_document_id: uuid.UUID
+
+    project_id: uuid.UUID
+    artifact_type: ArtifactType
+    artifact_id: uuid.UUID
+    artifact_path: str | None = None
+
+    semantic_text: str
+
+    source_snapshot_id: uuid.UUID | None = None
+    source_version_key: uuid.UUID | None = None
+    flow_id: str | None = None
+
+    distance: float

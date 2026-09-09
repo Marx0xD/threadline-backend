@@ -15,7 +15,7 @@ from app.features.indexing_retrieval.exceptions import (
     IndexingJobPersistenceError,
 )
 from app.features.indexing_retrieval.models import IndexedDocument, IndexingJob
-
+from pgvector.sqlalchemy import Vector
 
 class IndexedDocumentRepository:
     def __init__(self, db: AsyncSession) -> None:
@@ -60,6 +60,40 @@ class IndexedDocumentRepository:
             raise IndexedDocumentPersistenceError(
                 "Failed to retrieve indexed document by artifact."
             ) from e
+            
+    async def search_similar(
+        self,
+        *,
+        project_id: uuid.UUID,
+        query_embedding: list[float],
+        top_k: int,
+    ) -> list[tuple[IndexedDocument, float]]:
+        """
+        Return the nearest IndexedDocument rows for a project,
+        ordered by cosine distance ascending.
+
+        The returned value must include both:
+        - IndexedDocument
+        - distance/similarity value
+        """
+        try:
+            distance = IndexedDocument.embedding.cosine_distance(query_embedding)
+            query = (
+                select(IndexedDocument, distance.label("distance"))
+                .where(IndexedDocument.project_id == project_id)
+                .order_by(distance.asc())
+                .limit(top_k)
+            )
+            result = await self.db.execute(query)
+            rows = result.all()
+            return [
+                (document, float(distance))
+                for document, distance in rows
+            ]
+        except Exception as exc:
+            raise IndexedDocumentPersistenceError(
+                "Failed to search indexed documents."
+            ) from exc
 
     async def create(
         self,
@@ -254,3 +288,4 @@ class IndexingJobRepository:
             raise IndexingJobPersistenceError(
                 "Failed to delete indexing job."
             ) from e
+
