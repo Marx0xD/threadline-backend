@@ -1,6 +1,6 @@
 import hashlib
-from datetime import datetime, timezone
 
+from app.common.time import utc_now
 from app.features.indexing_retrieval.embeddings import EmbeddingService
 from app.features.indexing_retrieval.models import IndexedDocument
 from app.features.indexing_retrieval.repository import IndexedDocumentRepository
@@ -8,10 +8,6 @@ from app.features.indexing_retrieval.representations import (
     SemanticRepresentationBuilder,
 )
 from app.features.indexing_retrieval.schemas import IndexableArtifact
-
-
-def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 class IndexingService:

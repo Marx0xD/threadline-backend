@@ -6,6 +6,7 @@ def import_all_models() -> None:
     from app.features.source_linking.models import SourceLink as threadline_source_link
     from app.features.threadline_project import models as threadline_project_models
     from app.features.flow_diagnostics import model as flow_diagnostics_models
+   
     _ = ingestion_models
     _ = indexing_retrieval_models
     _ = threadline_project_models

@@ -3,8 +3,9 @@ import uuid
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.common.time import utc_now
 from app.features.indexing_retrieval.enums import ArtifactType, IndexingJobStatus
-from app.features.indexing_retrieval.models import IndexingJob, utc_now
+from app.features.indexing_retrieval.models import IndexingJob
 from app.features.indexing_retrieval.repository import IndexingJobRepository
 
 

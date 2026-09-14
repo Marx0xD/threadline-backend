@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 
 from sqlalchemy import (
@@ -13,6 +13,7 @@ from sqlalchemy import Enum as SQLEnum
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.common.time import utc_now
 from app.database.base import Base
 from app.features.flow_diagnostics.enums import (
     DiagnosticCoverage,
@@ -21,8 +22,6 @@ from app.features.flow_diagnostics.enums import (
 )
 
 
-def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
 class FlowDiagnosticReportModel(Base):
     __tablename__ = "flow_diagnostic_report"
     id: Mapped[uuid.UUID] = mapped_column(

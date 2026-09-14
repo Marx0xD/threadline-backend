@@ -1,5 +1,4 @@
 import uuid
-from functools import lru_cache
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -24,11 +23,11 @@ from app.features.indexing_retrieval.representations import (
 from app.features.runtime_evidence.repository import RuntimeEvidenceRepository
 from app.features.source_intelligence.repository import SourceIntelligenceRepository
 from app.workers.broker import broker
+from app.features.indexing_retrieval.embedding_provider import get_embedding_service
+from app.database.model_registry import import_all_models
 
+import_all_models()
 
-@lru_cache(maxsize=1)
-def get_embedding_service() -> EmbeddingService:
-    return EmbeddingService()
 
 def build_indexing_pipeline(
     db: AsyncSession,

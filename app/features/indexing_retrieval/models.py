@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 
 from pgvector.sqlalchemy import Vector
 from sqlalchemy import (
@@ -14,12 +14,9 @@ from sqlalchemy import Enum as SQLEnum
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.common.time import utc_now
 from app.database.base import Base
 from app.features.indexing_retrieval.enums import ArtifactType, IndexingJobStatus
-
-
-def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 class IndexedDocument(Base):
