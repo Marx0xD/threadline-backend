@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from sqlalchemy import (
@@ -14,6 +14,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.common.time import utc_now
 from app.database.base import Base
 
 if TYPE_CHECKING:
@@ -25,10 +26,6 @@ if TYPE_CHECKING:
         SourceSymbol,
     )
     from app.features.threadline_project.models import ThreadlineProject
-
-
-def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 class SourceLink(Base):

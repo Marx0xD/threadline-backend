@@ -48,6 +48,7 @@ async def test_engine():
         # in SQLAlchemy metadata cannot block table teardown through old FKs.
         await conn.execute(text("DROP SCHEMA IF EXISTS public CASCADE"))
         await conn.execute(text("CREATE SCHEMA public"))
+        await conn.execute(text("SET search_path TO public, extensions"))
         await conn.run_sync(Base.metadata.create_all)
 
     yield engine

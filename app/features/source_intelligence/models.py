@@ -1,20 +1,17 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
+from app.common.time import utc_now
 from app.database.base import Base
 from app.features.threadline_project.models import ThreadlineProject
 
 if TYPE_CHECKING:
     from app.features.source_linking.models import SourceLink
-
-
-def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 class SourceSnapshot(Base):

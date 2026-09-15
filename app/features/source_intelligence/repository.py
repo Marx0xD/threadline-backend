@@ -191,6 +191,40 @@ class SourceIntelligenceRepository:
                 "Failed to retrieve source snapshots"
             ) from exc
 
+    async def get_symbol_by_project_and_id(
+        self,
+        *,
+        project_id: uuid.UUID,
+        symbol_id: uuid.UUID,
+    ) -> SourceSymbol | None:
+        try:
+            query = (
+                select(SourceSymbol)
+                .join(
+                    SourceFile,
+                    SourceFile.id == SourceSymbol.source_file_id,
+                )
+                .join(
+                    SourceSnapshot,
+                    SourceSnapshot.id == SourceFile.source_snapshot_id,
+                )
+                .where(
+                    SourceSymbol.id == symbol_id,
+                    SourceSnapshot.project_id == project_id,
+                )
+                .options(
+                    selectinload(SourceSymbol.source_file).selectinload(
+                        SourceFile.source_snapshot
+                    )
+                )
+            )
+            result = await self.db.execute(query)
+            return result.scalar_one_or_none()
+        except SQLAlchemyError as exc:
+            raise SourceIntelligenceRepositoryError(
+                "Failed to retrieve source symbol by project and ID"
+            ) from exc
+
     async def persist_snapshot_batch(
         self,
         data: SourceSnapshotBatchPersistenceData,

@@ -3,6 +3,7 @@ from uuid import uuid4
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.features.source_intelligence.models import (
@@ -15,6 +16,7 @@ from app.features.source_intelligence.models import (
 from app.features.source_intelligence.repository import (
     SourceFileCreateData,
     SourceIntelligenceRepository,
+    SourceIntelligenceRepositoryError,
     SourceRouteCreateData,
     SourceSnapshotBatchPersistenceData,
     SourceSnapshotConstraintError,
@@ -65,6 +67,90 @@ async def _create_source_file(
         error=None,
     )
     return project, snapshot, source_file
+
+
+async def _create_source_symbol(
+    db_session: AsyncSession,
+    repo: SourceIntelligenceRepository,
+) -> tuple[ThreadlineProject, SourceSnapshot, SourceFile, SourceSymbol]:
+    project, snapshot, source_file = await _create_source_file(db_session, repo)
+    source_symbol = await repo.create_source_symbol(
+        source_file_id=source_file.id,
+        symbol_type="function",
+        name="main",
+        qualified_name="app.main.main",
+        start_line=3,
+        end_line=8,
+    )
+    return project, snapshot, source_file, source_symbol
+
+
+@pytest.mark.asyncio
+async def test_get_symbol_by_project_and_id_returns_symbol_with_provenance(
+    db_session,
+):
+    repo = SourceIntelligenceRepository(db_session)
+    project, snapshot, source_file, source_symbol = await _create_source_symbol(
+        db_session,
+        repo,
+    )
+
+    result = await repo.get_symbol_by_project_and_id(
+        project_id=project.id,
+        symbol_id=source_symbol.id,
+    )
+
+    assert result is not None
+    assert result.id == source_symbol.id
+    assert result.source_file.id == source_file.id
+    assert result.source_file.source_snapshot.id == snapshot.id
+    assert result.source_file.source_snapshot.project_id == project.id
+
+
+@pytest.mark.asyncio
+async def test_get_symbol_by_project_and_id_returns_none_for_unknown_symbol(
+    db_session,
+):
+    repo = SourceIntelligenceRepository(db_session)
+    project = await _create_project(db_session)
+
+    result = await repo.get_symbol_by_project_and_id(
+        project_id=project.id,
+        symbol_id=uuid4(),
+    )
+
+    assert result is None
+
+
+@pytest.mark.asyncio
+async def test_get_symbol_by_project_and_id_returns_none_for_another_project(
+    db_session,
+):
+    repo = SourceIntelligenceRepository(db_session)
+    _, _, _, source_symbol = await _create_source_symbol(db_session, repo)
+    other_project = await _create_project(db_session)
+
+    result = await repo.get_symbol_by_project_and_id(
+        project_id=other_project.id,
+        symbol_id=source_symbol.id,
+    )
+
+    assert result is None
+
+
+@pytest.mark.asyncio
+async def test_get_symbol_by_project_and_id_translates_sqlalchemy_failure():
+    db = AsyncMock(spec=AsyncSession)
+    db.execute.side_effect = SQLAlchemyError("database unavailable")
+    repo = SourceIntelligenceRepository(db)
+
+    with pytest.raises(SourceIntelligenceRepositoryError) as exc_info:
+        await repo.get_symbol_by_project_and_id(
+            project_id=uuid4(),
+            symbol_id=uuid4(),
+        )
+
+    assert isinstance(exc_info.value.__cause__, SQLAlchemyError)
 
 
 @pytest.mark.asyncio

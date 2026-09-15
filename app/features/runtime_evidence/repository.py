@@ -13,6 +13,25 @@ class RuntimeEvidenceRepository:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
 
+    async def get_event_by_project_and_id(
+        self,
+        *,
+        project_id: uuid.UUID,
+        event_id: uuid.UUID,
+    ) -> RawRuntimeEvent | None:
+        try:
+            query = select(RawRuntimeEvent).where(
+                RawRuntimeEvent.project_id == project_id,
+                RawRuntimeEvent.id == event_id,
+            )
+            result = await self.db.execute(query)
+            return result.scalar_one_or_none()
+        except SQLAlchemyError as exc:
+            raise RuntimeError(
+                f"Failed to fetch runtime event for project_id={project_id} "
+                f"and event_id={event_id}"
+            ) from exc
+
     async def events_by_project_and_flow_id(
         self,
         *,

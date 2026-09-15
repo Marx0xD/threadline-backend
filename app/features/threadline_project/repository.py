@@ -5,10 +5,10 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.common.time import utc_now
 from app.features.threadline_project.models import (
     ThreadlineIngestionKey,
     ThreadlineProject,
-    utc_now,
 )
 from app.features.threadline_project.schema import ProjectCreateRequest
 

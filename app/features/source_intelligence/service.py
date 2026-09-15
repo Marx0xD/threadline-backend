@@ -40,6 +40,7 @@ class SourceVersionConflictError(RuntimeError):
 class SourceSnapshotBatchIngestionResult:
     project_id: uuid.UUID
     response: SourceSnapshotBatchUploadResponse
+    created_source_symbol_ids: tuple[uuid.UUID, ...] = ()
 
 
 class SourceSnapshotService:
@@ -155,6 +156,9 @@ class SourceSnapshotService:
         return SourceSnapshotBatchIngestionResult(
             project_id=project_id,
             response=response,
+            created_source_symbol_ids=tuple(
+                row["id"] for row in batch_data.symbol_rows
+            ),
         )
 
     async def get_snapshot_by_project_id_and_hash(
