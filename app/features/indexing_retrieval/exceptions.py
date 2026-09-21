@@ -24,3 +24,5 @@ class IndexingJobPersistenceError(IndexingJobError):
 
 class IndexingJobConflictError(IndexingJobError):
     """Raised when an indexing job violates a database constraint."""
+class EmbeddingInputTooLargeError(IndexingJobError):
+    """Raised when token size exceeds emedding model token limit , used to avoid truncation"""

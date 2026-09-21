@@ -58,6 +58,7 @@ def _document(**overrides) -> IndexedDocument:
         "embedding": [0.25] * 1024,
         "embedding_provider": "sentence-transformers",
         "embedding_model": "Qwen/Qwen3-Embedding-0.6B",
+        "embedding_model_revision": EmbeddingService.MODEL_REVISION,
     }
     values.update(overrides)
     return IndexedDocument(**values)
@@ -76,6 +77,7 @@ def _service(existing_document=None):
     embedding_service = Mock(spec=EmbeddingService)
     embedding_service.PROVIDER = "sentence-transformers"
     embedding_service.MODEL_NAME = "Qwen/Qwen3-Embedding-0.6B"
+    embedding_service.MODEL_REVISION = EmbeddingService.MODEL_REVISION
     embedding_service.embed.return_value = EMBEDDING
 
     service = IndexingService(repository, builder, embedding_service)
@@ -111,6 +113,7 @@ async def test_index_new_artifact_builds_embeds_and_creates_document():
     assert result.embedding == EMBEDDING
     assert result.embedding_provider == "sentence-transformers"
     assert result.embedding_model == "Qwen/Qwen3-Embedding-0.6B"
+    assert result.embedding_model_revision == EmbeddingService.MODEL_REVISION
     assert result.source_snapshot_id == SNAPSHOT_ID
     assert result.source_version_key == SOURCE_VERSION_KEY
     assert result.flow_id == "flow-123"
@@ -144,7 +147,7 @@ async def test_index_new_nested_artifact_passes_path_to_lookup_and_create():
 
 
 @pytest.mark.asyncio
-async def test_index_unchanged_document_skips_embedding_and_persistence():
+async def test_index_same_model_revision_reuses_existing_embedding():
     existing = _document()
     service, repository, _, embedding_service = _service(existing)
 
@@ -207,6 +210,21 @@ async def test_index_changed_representation_or_model_metadata_reembeds(
     assert existing.representation_version == 3
     assert existing.embedding_provider == "sentence-transformers"
     assert existing.embedding_model == "Qwen/Qwen3-Embedding-0.6B"
+
+
+@pytest.mark.asyncio
+async def test_index_different_model_revision_reembeds_and_persists_new_revision():
+    existing = _document(embedding_model_revision="previous-revision")
+    service, repository, _, embedding_service = _service(existing)
+
+    result = await service.index(_artifact())
+
+    assert result is existing
+    embedding_service.embed.assert_called_once_with(SEMANTIC_TEXT)
+    repository.update.assert_awaited_once_with(existing)
+    repository.create.assert_not_awaited()
+    assert existing.embedding == EMBEDDING
+    assert existing.embedding_model_revision == EmbeddingService.MODEL_REVISION
 
 
 def test_content_hash_is_deterministic_sha256_of_utf8_semantic_text():

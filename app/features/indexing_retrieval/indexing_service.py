@@ -41,6 +41,8 @@ class IndexingService:
             and existing_document.representation_version == self.builder.VERSION
             and existing_document.embedding_provider == self.embedding_service.PROVIDER
             and existing_document.embedding_model == self.embedding_service.MODEL_NAME
+            and existing_document.embedding_model_revision
+            == self.embedding_service.MODEL_REVISION
         ):
             return existing_document
         embedding = self.embedding_service.embed(semantic_text)
@@ -53,6 +55,9 @@ class IndexingService:
             existing_document.embedding = embedding
             existing_document.embedding_provider = self.embedding_service.PROVIDER
             existing_document.embedding_model = self.embedding_service.MODEL_NAME
+            existing_document.embedding_model_revision = (
+                self.embedding_service.MODEL_REVISION
+            )
             existing_document.source_snapshot_id = artifact.source_snapshot_id
             existing_document.source_version_key = artifact.source_version_key
             existing_document.flow_id = artifact.flow_id
@@ -72,6 +77,7 @@ class IndexingService:
             embedding=embedding,
             embedding_provider=self.embedding_service.PROVIDER,
             embedding_model=self.embedding_service.MODEL_NAME,
+            embedding_model_revision=self.embedding_service.MODEL_REVISION,
             source_snapshot_id=artifact.source_snapshot_id,
             source_version_key=artifact.source_version_key,
             flow_id=artifact.flow_id,

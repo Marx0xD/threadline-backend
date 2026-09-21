@@ -1,9 +1,10 @@
-from unittest.mock import Mock
+from unittest.mock import Mock, call
 
 import pytest
 
 import app.features.indexing_retrieval.embeddings as embeddings_module
 from app.features.indexing_retrieval.embeddings import EmbeddingService
+from app.features.indexing_retrieval.exceptions import EmbeddingInputTooLargeError
 
 
 class ArrayResult:
@@ -16,6 +17,7 @@ class ArrayResult:
 
 def _service(monkeypatch, *, cuda_available=False):
     model = Mock()
+    model.tokenizer.return_value = {"input_ids": [1]}
     sentence_transformer = Mock(return_value=model)
     monkeypatch.setattr(
         embeddings_module.torch.cuda,
@@ -93,6 +95,71 @@ def test_embed_query_rejects_wrong_dimension(monkeypatch):
         service.embed_query("why did payment fail?")
 
 
+def test_oversized_embed_input_raises_before_document_encoding(monkeypatch):
+    service, model, _ = _service(monkeypatch)
+    oversized_count = EmbeddingService.MAX_INPUT_TOKENS + 1
+    model.tokenizer.return_value = {"input_ids": range(oversized_count)}
+
+    with pytest.raises(EmbeddingInputTooLargeError) as caught:
+        service.embed("oversized document")
+
+    assert str(caught.value) == (
+        f"Embedding input has {oversized_count} tokens; "
+        f"maximum allowed is {EmbeddingService.MAX_INPUT_TOKENS}."
+    )
+    model.encode_document.assert_not_called()
+
+
+def test_oversized_query_raises_before_query_encoding(monkeypatch):
+    service, model, _ = _service(monkeypatch)
+    oversized_count = EmbeddingService.MAX_INPUT_TOKENS + 1
+    model.tokenizer.return_value = {"input_ids": range(oversized_count)}
+
+    with pytest.raises(EmbeddingInputTooLargeError):
+        service.embed_query("oversized query")
+
+    model.encode_query.assert_not_called()
+
+
+def test_embed_many_validates_every_input_before_batch_encoding(monkeypatch):
+    service, model, _ = _service(monkeypatch)
+    texts = ["first document", "second document", "third document"]
+    model.tokenizer.side_effect = [
+        {"input_ids": range(3)},
+        {"input_ids": range(4)},
+        {"input_ids": range(5)},
+    ]
+    model.encode_document.return_value = ArrayResult(
+        [[0.25] * 1024 for _ in texts]
+    )
+
+    service.embed_many(texts)
+
+    assert model.tokenizer.call_args_list == [
+        call(text, truncation=False, add_special_tokens=True)
+        for text in texts
+    ]
+    model.encode_document.assert_called_once_with(texts, batch_size=32)
+
+
+def test_embed_many_rejects_entire_batch_when_one_input_is_oversized(monkeypatch):
+    service, model, _ = _service(monkeypatch)
+    texts = ["first document", "oversized document", "third document"]
+    oversized_count = EmbeddingService.MAX_INPUT_TOKENS + 1
+    model.tokenizer.side_effect = [
+        {"input_ids": range(3)},
+        {"input_ids": range(oversized_count)},
+        {"input_ids": range(5)},
+    ]
+
+    with pytest.raises(EmbeddingInputTooLargeError) as caught:
+        service.embed_many(texts)
+
+    assert "input at index 1" in str(caught.value)
+    assert model.tokenizer.call_count == len(texts)
+    model.encode_document.assert_not_called()
+
+
 @pytest.mark.parametrize(
     ("cuda_available", "expected_device"),
     [(True, "cuda"), (False, "cpu")],
@@ -111,4 +178,5 @@ def test_embedding_service_selects_available_device(
     sentence_transformer.assert_called_once_with(
         EmbeddingService.MODEL_NAME,
         device=expected_device,
+        revision=EmbeddingService.MODEL_REVISION,
     )
