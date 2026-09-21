@@ -34,7 +34,7 @@ class SourceClientConnection:
         return SourceConnectionKey(
             project_id=self.project_id,
             source_snapshot_id=self.source_snapshot_id,
-            source_version_key=self.source_version_key
+            source_version_key=self.source_version_key,
         )
 
     async def send(
@@ -49,10 +49,8 @@ class SourceClientConnection:
         - send the message through the WebSocket
         """
         async with self._send_lock:
-            with asyncio.timeout(5): # the size of hte message is relativly small , connection might be unhealthy if we cant send in that itme 
-                await self.websocket.send_json(
-                    message.model_dump(mode="json")
-                )
+            async with asyncio.timeout(5):
+                await self.websocket.send_json(message.model_dump(mode="json"))
 
 
 class SourceConnectionRegistry:
