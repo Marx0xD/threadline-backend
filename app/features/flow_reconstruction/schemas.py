@@ -13,10 +13,11 @@ class ReconstructedCaseSection(BaseModel):
 
 class ReconstructedCaseFile(BaseModel):
     case: dict[str, Any] = Field(default_factory=dict)
+    source_version: dict[str, Any] = Field(default_factory=dict)
     request: dict[str, Any] = Field(default_factory=dict)
     timeline: list[dict[str, Any]] = Field(default_factory=list)
     operations: list[dict[str, Any]] = Field(default_factory=list)
-    db_summary: dict[str, Any] = Field(default_factory=dict)
+    db: dict[str, Any] = Field(default_factory=dict)
     errors: list[dict[str, Any]] = Field(default_factory=list)
     warnings: list[dict[str, Any]] = Field(default_factory=list)
     evidence: dict[str, Any] = Field(default_factory=dict)

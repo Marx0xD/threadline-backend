@@ -10,7 +10,10 @@ from fastapi.routing import APIRoute
 import app.features.flow_reconstruction.router as router_module
 from app.features.flow_reconstruction.reconstructor import FlowEvidenceNotFoundError
 from app.features.flow_reconstruction.router import router
-from app.features.flow_reconstruction.schemas import ReconstructedFlowCaseResponse
+from app.features.flow_reconstruction.schemas import (
+    ReconstructedCaseFile,
+    ReconstructedFlowCaseResponse,
+)
 
 
 def make_case(flow_id="flow_123", source_version_key=None):
@@ -68,6 +71,31 @@ def route(path: str, method: str) -> APIRoute:
             return registered_route
 
     raise AssertionError(f"Route {method} {path} was not registered")
+
+
+def test_reconstructed_case_file_serializes_persisted_sections() -> None:
+    source_version = {
+        "source_version_key": "00000000-0000-0000-0000-000000000002",
+        "source_event_id": "event-123",
+        "selection_rule": "terminal_keyed_event",
+    }
+    db = {
+        "query_count": 3,
+        "duration_ms": 42,
+    }
+
+    case_file = ReconstructedCaseFile.model_validate(
+        {
+            "source_version": source_version,
+            "db": db,
+        }
+    )
+
+    serialized = case_file.model_dump(mode="json")
+
+    assert serialized["source_version"] == source_version
+    assert serialized["db"] == db
+    assert serialized["warnings"] == []
 
 
 class FakeReconstructor:
