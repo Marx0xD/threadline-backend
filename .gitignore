@@ -7,3 +7,4 @@ __pycache__/
 *.diff
 dumb.json
 local_smoke/
+.smoke-test/
