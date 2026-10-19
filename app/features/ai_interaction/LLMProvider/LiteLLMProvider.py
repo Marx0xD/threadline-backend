@@ -1,22 +1,23 @@
 import litellm
-from features.ai_interaction import LLMProvider
-from features.ai_interaction.config import AISettings
-from features.ai_interaction.exceptions import (
+from litellm import acompletion
+
+from app.features.ai_interaction.config import AISettings
+from app.features.ai_interaction.exceptions import (
     LLMAuthenticationError,
     LLMInvalidResponseError,
     LLMRateLimitError,
     LLMRequestError,
     LLMTimeoutError,
 )
-from features.ai_interaction.schemas import LLMResponse, LLMUsage
-from litellm import acompletion
+from app.features.ai_interaction.provider import LLMProvider
+from app.features.ai_interaction.schemas import LLMResponse, LLMUsage
 
 
 class LiteLLMProvider(LLMProvider):
     def __init__(self, settings: AISettings):
         self.settings = settings
 
-    async def generate(self, prompt: str)-> LLMResponse:
+    async def generate(self, prompt: str) -> LLMResponse:
         try:
             response = await acompletion(
                 model=self.settings.model,
@@ -58,12 +59,11 @@ class LiteLLMProvider(LLMProvider):
                     total_tokens=response.usage.total_tokens,
                 )
 
-            # Map into LLMResponse here.
             return LLMResponse(
-                content = choice.message.content,
-                model = response.model,
-                finish_reason = choice.finish_reason,
-                usage = usage
+                content=choice.message.content,
+                model=response.model,
+                finish_reason=choice.finish_reason,
+                usage=usage,
             )
 
         except LLMInvalidResponseError:
