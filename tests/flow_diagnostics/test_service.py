@@ -79,7 +79,7 @@ def _service(
         create=AsyncMock(return_value=SimpleNamespace(id=uuid4())),
     )
     reconstructed_repository = SimpleNamespace(
-        get_by_project_and_flow_id=AsyncMock(return_value=reconstructed_case)
+        get_case_by_project_and_flow=AsyncMock(return_value=reconstructed_case)
     )
     runtime_repository = SimpleNamespace(
         events_by_project_and_flow_id=AsyncMock(
@@ -216,9 +216,7 @@ async def test_diagnose_flow_computes_and_persists_new_report() -> None:
 
 @pytest.mark.asyncio
 async def test_diagnose_flow_uses_exact_current_run_identity() -> None:
-    service, _, diagnostic_repository, _, _, _ = _service(
-        reconstructed_case=_case()
-    )
+    service, _, diagnostic_repository, _, _, _ = _service(reconstructed_case=_case())
 
     await service.diagnose_flow(project_id=PROJECT_ID, flow_id="flow-1")
 
@@ -237,9 +235,7 @@ async def test_get_runtime_events_converts_orm_events_to_plain_dicts() -> None:
         reconstructed_case=_case(), runtime_events=[SimpleNamespace(**values)]
     )
 
-    result = await service._get_runtime_events(
-        project_id=PROJECT_ID, flow_id="flow-1"
-    )
+    result = await service._get_runtime_events(project_id=PROJECT_ID, flow_id="flow-1")
 
     assert result == [values]
     assert result[0]["raw_event"] is values["raw_event"]
@@ -252,9 +248,9 @@ async def test_get_runtime_events_converts_orm_events_to_plain_dicts() -> None:
 async def test_get_runtime_events_preserves_successful_empty_result() -> None:
     service, _, _, _, _, _ = _service(reconstructed_case=_case())
 
-    assert await service._get_runtime_events(
-        project_id=PROJECT_ID, flow_id="flow-1"
-    ) == []
+    assert (
+        await service._get_runtime_events(project_id=PROJECT_ID, flow_id="flow-1") == []
+    )
 
 
 @pytest.mark.asyncio
@@ -264,9 +260,10 @@ async def test_get_runtime_events_returns_none_for_repository_runtime_error() ->
         "runtime evidence unavailable"
     )
 
-    assert await service._get_runtime_events(
-        project_id=PROJECT_ID, flow_id="flow-1"
-    ) is None
+    assert (
+        await service._get_runtime_events(project_id=PROJECT_ID, flow_id="flow-1")
+        is None
+    )
 
 
 @pytest.mark.asyncio
@@ -288,9 +285,7 @@ async def test_get_latest_report_returns_none_when_not_persisted() -> None:
     service, _, diagnostic_repository, _, _, analyzer = _service()
     diagnostic_repository.get_latest_for_flow.return_value = None
 
-    result = await service.get_latest_report(
-        project_id=PROJECT_ID, flow_id="flow-1"
-    )
+    result = await service.get_latest_report(project_id=PROJECT_ID, flow_id="flow-1")
 
     assert result is None
     analyzer.analyze.assert_not_called()
@@ -303,9 +298,7 @@ async def test_get_latest_report_deserializes_persisted_report() -> None:
         report_payload=_report_payload()
     )
 
-    result = await service.get_latest_report(
-        project_id=PROJECT_ID, flow_id="flow-1"
-    )
+    result = await service.get_latest_report(project_id=PROJECT_ID, flow_id="flow-1")
 
     assert result == _report()
     diagnostic_repository.get_latest_for_flow.assert_awaited_once_with(
@@ -482,12 +475,15 @@ async def test_list_reports_for_flow_returns_empty_list() -> None:
     service, _, repository, *_ = _service()
     repository.list_for_flow.return_value = []
 
-    assert await service.list_reports_for_flow(
-        project_id=PROJECT_ID,
-        flow_id="flow-1",
-        limit=50,
-        offset=0,
-    ) == []
+    assert (
+        await service.list_reports_for_flow(
+            project_id=PROJECT_ID,
+            flow_id="flow-1",
+            limit=50,
+            offset=0,
+        )
+        == []
+    )
 
 
 @pytest.mark.asyncio
@@ -516,8 +512,11 @@ async def test_list_reports_for_project_returns_empty_list() -> None:
     service, _, repository, *_ = _service()
     repository.list_for_project.return_value = []
 
-    assert await service.list_reports_for_project(
-        project_id=PROJECT_ID,
-        limit=50,
-        offset=0,
-    ) == []
+    assert (
+        await service.list_reports_for_project(
+            project_id=PROJECT_ID,
+            limit=50,
+            offset=0,
+        )
+        == []
+    )

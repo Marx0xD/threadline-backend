@@ -13,10 +13,13 @@ from app.features.indexing_retrieval.schemas import RetrievalResult
 
 router = APIRouter(prefix="/indexing-retrieval", tags=["Indexing and Retrieval"])
 
-@router.post("/projects/{project_id}/search", response_model=ApiResponse[list[RetrievalResult]])
+
+@router.post(
+    "/projects/{project_id}/search", response_model=ApiResponse[list[RetrievalResult]]
+)
 async def search_indexed_documents(
-    service: RetrievalServiceDep,
     project_id: FlowProjectIdDep,
+    service: RetrievalServiceDep,
     query: Annotated[str, Body()],
     top_k: Annotated[int, Body()] = 5,
 ) -> ApiResponse[list[RetrievalResult]]:

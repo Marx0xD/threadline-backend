@@ -7,6 +7,7 @@ import pytest
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.features.authentication.model import ThreadlineUser
 from app.features.flow_reconstruction.models import ReconstructedFlowCase
 from app.features.flow_reconstruction.repository import (
     ReconstructedFlowCaseRepository,
@@ -34,11 +35,15 @@ async def _create_project_and_reconstructed_case(
     db_session: AsyncSession,
 ) -> tuple[ThreadlineProject, ReconstructedFlowCase]:
     project_repository = ThreadlineProjectRepository(db_session)
+    owner = ThreadlineUser(keycloak_subject=str(uuid.uuid4()))
+    db_session.add(owner)
+    await db_session.flush()
 
     project = await project_repository.create_project(
         ProjectCreateRequest(
             project_name=f"Source link repository test {uuid.uuid4()}",
-        )
+        ),
+        owner_id=owner.id,
     )
 
     reconstructed_case = await _create_reconstructed_case(

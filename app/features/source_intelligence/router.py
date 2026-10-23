@@ -1,7 +1,6 @@
 from typing import Annotated
-from uuid import UUID
 
-from fastapi import APIRouter, Header, HTTPException, Path, status
+from fastapi import APIRouter, HTTPException, Path, status
 
 from app.common.schemas import ApiResponse
 from app.features.source_intelligence.dependency.source_intellgence_dep import (
@@ -20,6 +19,12 @@ from app.features.source_intelligence.service import (
     SourceSnapshotServiceError,
     SourceVersionConflictError,
 )
+from app.features.threadline_project.dependencies.project_ownership_dep import (
+    OwnedInternalProjectIdDep,
+)
+from app.features.threadline_project.dependencies.ingestion_key_auth import (
+    HTTPIngestionKeyDep,
+)
 
 router = APIRouter(prefix="/source-intelligence", tags=["Source Intelligence"])
 
@@ -30,7 +35,7 @@ router = APIRouter(prefix="/source-intelligence", tags=["Source Intelligence"])
     status_code=status.HTTP_200_OK,
 )
 async def get_source_intelligence_snapshot(
-    project_id: UUID,
+    project_id: OwnedInternalProjectIdDep,
     snapshot_hash: Annotated[str, Path(pattern=r"^[0-9a-fA-F]{64}$")],
     service: SourceIntelligenceServiceDep,
 ) -> ApiResponse[SourceSnapshotResponse]:
@@ -51,7 +56,10 @@ async def get_source_intelligence_snapshot(
             detail="Source snapshot not found",
         )
 
-    return ApiResponse(data=snapshot, message="Source snapshot retrieved")
+    return ApiResponse(
+        data=SourceSnapshotResponse.model_validate(snapshot),
+        message="Source snapshot retrieved",
+    )
 
 
 @router.post(
@@ -61,11 +69,8 @@ async def get_source_intelligence_snapshot(
 )
 async def ingest_source_snapshots(
     payload: SourceSnapshotBatchUploadRequest,
+    ingestion_key: HTTPIngestionKeyDep,
     workflow: SourceSnapshotIngestionWorkflowDep,
-    ingestion_key: Annotated[
-        str,
-        Header(alias="X-Threadline-Ingestion-Key", min_length=1),
-    ],
 ) -> ApiResponse[SourceSnapshotBatchUploadResponse]:
     try:
         result = await workflow.ingest_snapshot_metadata_batch(

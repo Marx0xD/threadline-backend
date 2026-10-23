@@ -1,4 +1,3 @@
-import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Path, status
@@ -9,6 +8,9 @@ from app.features.source_linking.dependencies.source_link_query_service_dep impo
 )
 from app.features.source_linking.repository import SourceLinkRepositoryError
 from app.features.source_linking.schemas import SourceLinkResponse
+from app.features.threadline_project.dependencies.project_ownership_dep import (
+    OwnedInternalProjectIdDep,
+)
 
 router = APIRouter(
     prefix="/source-linking",
@@ -22,7 +24,7 @@ router = APIRouter(
     status_code=status.HTTP_200_OK,
 )
 async def get_source_link(
-    project_id: uuid.UUID,
+    project_id: OwnedInternalProjectIdDep,
     flow_id: Annotated[str, Path(min_length=1)],
     service: SourceLinkQueryServiceDep,
 ) -> ApiResponse[SourceLinkResponse]:

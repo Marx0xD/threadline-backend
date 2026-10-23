@@ -24,11 +24,13 @@ class ThreadlineProjectRepository:
     async def create_project(
         self,
         project_data: ProjectCreateRequest,
+        owner_id: UUID,
     ) -> ThreadlineProject:
         try:
             project = ThreadlineProject(
                 project_name=project_data.project_name,
                 project_id=self.generate_project_id(),
+                owner_id=owner_id,
             )
 
             self.db.add(project)
@@ -40,10 +42,12 @@ class ThreadlineProjectRepository:
         except SQLAlchemyError as exc:
             raise RuntimeError("Failed to create threadline project") from exc
 
-    async def get_projects(self) -> list[ThreadlineProject]:
+    async def get_projects(self, owner_id: UUID) -> list[ThreadlineProject]:
         try:
-            query = select(ThreadlineProject).order_by(
-                ThreadlineProject.created_at.asc()
+            query = (
+                select(ThreadlineProject)
+                .where(ThreadlineProject.owner_id == owner_id)
+                .order_by(ThreadlineProject.created_at.asc())
             )
 
             result = await self.db.execute(query)
@@ -53,11 +57,16 @@ class ThreadlineProjectRepository:
         except SQLAlchemyError as exc:
             raise RuntimeError("Failed to fetch threadline projects") from exc
 
-    async def get_project_by_id(self, project_id: str) -> ThreadlineProject | None:
+    async def get_project_by_id(
+        self,
+        project_id: str,
+        owner_id: UUID,
+    ) -> ThreadlineProject | None:
         try:
             query = (
                 select(ThreadlineProject)
                 .where(ThreadlineProject.project_id == project_id)
+                .where(ThreadlineProject.owner_id == owner_id)
                 .order_by(ThreadlineProject.created_at.asc())
             )
 
@@ -68,13 +77,31 @@ class ThreadlineProjectRepository:
         except SQLAlchemyError as exc:
             raise RuntimeError("Failed to fetch threadline projects") from exc
 
+    async def get_project_by_internal_id(
+        self,
+        project_id: UUID,
+        owner_id: UUID,
+    ) -> ThreadlineProject | None:
+        try:
+            result = await self.db.execute(
+                select(ThreadlineProject)
+                .where(ThreadlineProject.id == project_id)
+                .where(ThreadlineProject.owner_id == owner_id)
+            )
+            return result.scalar_one_or_none()
+        except SQLAlchemyError as exc:
+            raise RuntimeError("Failed to fetch threadline project") from exc
+
     async def update_project(
         self,
         project_id: str,
         name: str,
+        owner_id: UUID,
     ) -> ThreadlineProject | None:
-        stmt = select(ThreadlineProject).where(
-            ThreadlineProject.project_id == project_id
+        stmt = (
+            select(ThreadlineProject)
+            .where(ThreadlineProject.project_id == project_id)
+            .where(ThreadlineProject.owner_id == owner_id)
         )
 
         result = await self.db.execute(stmt)
