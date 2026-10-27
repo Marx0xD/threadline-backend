@@ -108,7 +108,11 @@ async def test_runtime_evidence_unknown_public_project_returns_404() -> None:
     project_service = SimpleNamespace(get_project_by_id=AsyncMock(return_value=None))
 
     with pytest.raises(HTTPException) as raised:
-        await get_internal_flow_project_id("missing-project", project_service)
+        await get_internal_flow_project_id(
+            project_service,
+            SimpleNamespace(id=uuid4()),
+            "missing-project",
+        )
 
     assert raised.value.status_code == 404
     assert raised.value.detail == "Threadline project not found"

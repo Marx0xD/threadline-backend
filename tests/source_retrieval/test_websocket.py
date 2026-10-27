@@ -12,7 +12,10 @@ from app.features.source_retrieval.connection_registry import (
 )
 from app.features.source_retrieval.exceptions import SourceClientCommunicationError
 from app.features.source_retrieval.pending_requests import PendingSourceRequests
-from app.features.source_retrieval.schemas import ExactSourceRequest, ExactSourceResponse
+from app.features.source_retrieval.schemas import (
+    ExactSourceRequest,
+    ExactSourceResponse,
+)
 from app.features.source_retrieval.websocket import source_client_websocket
 from app.main import app
 
@@ -79,12 +82,14 @@ def start_endpoint(
     websocket: FakeWebSocket,
     registry: SourceConnectionRegistry,
     pending_requests: PendingSourceRequests,
+    ingestion_project_id,
 ) -> asyncio.Task[None]:
     return asyncio.create_task(
         source_client_websocket(
             websocket=cast(Any, websocket),
             registry=registry,
             pending_requests=pending_requests,
+            ingestion_project_id=ingestion_project_id,
         )
     )
 
@@ -129,7 +134,7 @@ async def test_valid_hello_registers_and_disconnect_unregisters_connection() -> 
     hello, key = source_identity()
     websocket.send(hello)
 
-    endpoint = start_endpoint(websocket, registry, pending_requests)
+    endpoint = start_endpoint(websocket, registry, pending_requests, key.project_id)
     await wait_until_registered(registry, key)
 
     connection = registry.get_connection(key)
@@ -150,7 +155,7 @@ async def test_exact_source_response_resolves_correlated_request() -> None:
     websocket = FakeWebSocket()
     hello, key = source_identity()
     websocket.send(hello)
-    endpoint = start_endpoint(websocket, registry, pending_requests)
+    endpoint = start_endpoint(websocket, registry, pending_requests, key.project_id)
     await wait_until_registered(registry, key)
 
     request_id = uuid4()
@@ -188,7 +193,7 @@ async def test_disconnect_fails_requests_owned_by_exact_connection() -> None:
     websocket = FakeWebSocket()
     hello, key = source_identity()
     websocket.send(hello)
-    endpoint = start_endpoint(websocket, registry, pending_requests)
+    endpoint = start_endpoint(websocket, registry, pending_requests, key.project_id)
     await wait_until_registered(registry, key)
 
     connection = registry.get_connection(key)
@@ -214,7 +219,7 @@ async def test_transport_failure_unregisters_and_fails_owned_requests() -> None:
     websocket = FakeWebSocket()
     hello, key = source_identity()
     websocket.send(hello)
-    endpoint = start_endpoint(websocket, registry, pending_requests)
+    endpoint = start_endpoint(websocket, registry, pending_requests, key.project_id)
     await wait_until_registered(registry, key)
 
     connection = registry.get_connection(key)
@@ -241,13 +246,23 @@ async def test_response_cannot_resolve_request_owned_by_another_connection() -> 
     first_websocket = FakeWebSocket()
     first_hello, first_key = source_identity()
     first_websocket.send(first_hello)
-    first_endpoint = start_endpoint(first_websocket, registry, pending_requests)
+    first_endpoint = start_endpoint(
+        first_websocket,
+        registry,
+        pending_requests,
+        first_key.project_id,
+    )
     await wait_until_registered(registry, first_key)
 
     second_websocket = FakeWebSocket()
     second_hello, second_key = source_identity()
     second_websocket.send(second_hello)
-    second_endpoint = start_endpoint(second_websocket, registry, pending_requests)
+    second_endpoint = start_endpoint(
+        second_websocket,
+        registry,
+        pending_requests,
+        second_key.project_id,
+    )
     await wait_until_registered(registry, second_key)
 
     first_connection = registry.get_connection(first_key)
@@ -288,14 +303,24 @@ async def test_old_disconnect_cannot_unregister_replacement_connection() -> None
 
     old_websocket = FakeWebSocket()
     old_websocket.send(hello)
-    old_endpoint = start_endpoint(old_websocket, registry, pending_requests)
+    old_endpoint = start_endpoint(
+        old_websocket,
+        registry,
+        pending_requests,
+        key.project_id,
+    )
     await wait_until_registered(registry, key)
     old_connection = registry.get_connection(key)
     assert old_connection is not None
 
     new_websocket = FakeWebSocket()
     new_websocket.send(hello)
-    new_endpoint = start_endpoint(new_websocket, registry, pending_requests)
+    new_endpoint = start_endpoint(
+        new_websocket,
+        registry,
+        pending_requests,
+        key.project_id,
+    )
     for _ in range(100):
         replacement = registry.get_connection(key)
         if replacement is not None and replacement is not old_connection:
@@ -329,6 +354,7 @@ async def test_malformed_hello_is_rejected_without_registration() -> None:
         websocket=cast(Any, websocket),
         registry=registry,
         pending_requests=pending_requests,
+        ingestion_project_id=key.project_id,
     )
 
     assert websocket.close_code == status.WS_1008_POLICY_VIOLATION
@@ -348,6 +374,26 @@ async def test_second_hello_is_rejected_as_unsupported_message() -> None:
         websocket=cast(Any, websocket),
         registry=registry,
         pending_requests=pending_requests,
+        ingestion_project_id=key.project_id,
+    )
+
+    assert websocket.close_code == status.WS_1008_POLICY_VIOLATION
+    assert registry.get_connection(key) is None
+
+
+@pytest.mark.asyncio
+async def test_ingestion_key_cannot_register_for_another_project() -> None:
+    registry = SourceConnectionRegistry()
+    pending_requests = PendingSourceRequests()
+    websocket = FakeWebSocket()
+    hello, key = source_identity()
+    websocket.send(hello)
+
+    await source_client_websocket(
+        websocket=cast(Any, websocket),
+        registry=registry,
+        pending_requests=pending_requests,
+        ingestion_project_id=uuid4(),
     )
 
     assert websocket.close_code == status.WS_1008_POLICY_VIOLATION

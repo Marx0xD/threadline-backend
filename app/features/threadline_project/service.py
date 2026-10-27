@@ -1,4 +1,5 @@
 from sqlalchemy.ext.asyncio import AsyncSession
+from uuid import UUID
 
 from app.features.threadline_project.models import (
     ThreadlineIngestionKey,
@@ -24,10 +25,14 @@ class ThreadlineProjectService:
     async def create_project(
         self,
         project_data: ProjectCreateRequest,
+        owner_id: UUID,
     ) -> ProjectCreateServiceResult:
 
         async with self.db.begin():
-            project = await self.repository.create_project(project_data)
+            project = await self.repository.create_project(
+                project_data,
+                owner_id=owner_id,
+            )
 
             raw_secret = generate_raw_ingestion_key()
             prefix = raw_secret[:16]
@@ -43,32 +48,49 @@ class ThreadlineProjectService:
                 project=project, ingestion_key=raw_ingestion_key, key_prefix=prefix
             )
 
-    async def get_projects(self) -> list[ThreadlineProject]:
-        return await self.repository.get_projects()
+    async def get_projects(self, owner_id: UUID) -> list[ThreadlineProject]:
+        return await self.repository.get_projects(owner_id)
 
     async def get_project_by_id(
         self,
         project_id: str,
+        owner_id: UUID,
     ) -> ThreadlineProject | None:
-        return await self.repository.get_project_by_id(project_id)
+        return await self.repository.get_project_by_id(project_id, owner_id)
+
+    async def get_project_by_internal_id(
+        self,
+        project_id: UUID,
+        owner_id: UUID,
+    ) -> ThreadlineProject | None:
+        return await self.repository.get_project_by_internal_id(
+            project_id,
+            owner_id,
+        )
 
     async def update_project(
         self,
         project_id: str,
         name: str,
+        owner_id: UUID,
     ) -> ThreadlineProject | None:
         async with self.db.begin():
             return await self.repository.update_project(
                 project_id=project_id,
                 name=name,
+                owner_id=owner_id,
             )
 
     async def rotate_ingestion_key(
         self,
         project_id: str,
+        owner_id: UUID,
     ) -> RotateIngestionKeyServiceResult | None:
         async with self.db.begin():
-            project = await self.repository.get_project_by_id(project_id=project_id)
+            project = await self.repository.get_project_by_id(
+                project_id=project_id,
+                owner_id=owner_id,
+            )
             if project is None:
                 return None
 

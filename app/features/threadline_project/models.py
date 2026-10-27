@@ -10,6 +10,7 @@ from app.common.time import utc_now
 from app.database.base import Base
 
 if TYPE_CHECKING:
+    from app.features.authentication.model import ThreadlineUser
     from app.features.flow_reconstruction.models import ReconstructedFlowCase
     from app.features.source_intelligence.models import SourceSnapshot, SourceVersion
     from app.features.source_linking.models import SourceLink
@@ -54,7 +55,16 @@ class ThreadlineProject(Base):
         nullable=False,
         unique=True,
     )
+    owner_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("threadline_user.id", ondelete="RESTRICT"),
+        nullable=True,
+        index=True,
+    )
 
+    owner: Mapped["ThreadlineUser | None"] = relationship(
+        back_populates="projects",
+    )
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utc_now,

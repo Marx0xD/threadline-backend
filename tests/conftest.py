@@ -18,11 +18,12 @@ from app.features.threadline_project.models import (  # noqa: F401
 )
 
 ROOT_DIR = Path(__file__).resolve().parents[1]
-load_dotenv(ROOT_DIR / ".env.test", override=True)
+load_dotenv(ROOT_DIR / ".env.test", override=False)
 
 import_all_models()
 
 TEST_DATABASE_URL = os.getenv("THREADLINE_BACKEND_TEST_DATABASE_URL")
+TEST_SCHEMA = "threadline_test_suite"
 
 if not TEST_DATABASE_URL:
     raise RuntimeError("THREADLINE_BACKEND_TEST_DATABASE_URL is not set")
@@ -41,14 +42,22 @@ async def test_engine():
         echo=False,
         future=True,
         poolclass=NullPool,
+        connect_args={
+            "server_settings": {
+                "search_path": f"{TEST_SCHEMA},public,extensions",
+            }
+        },
     )
 
     async with engine.begin() as conn:
-        # Reset the test schema so stale tables that are no longer represented
-        # in SQLAlchemy metadata cannot block table teardown through old FKs.
-        await conn.execute(text("DROP SCHEMA IF EXISTS public CASCADE"))
-        await conn.execute(text("CREATE SCHEMA public"))
-        await conn.execute(text("SET search_path TO public, extensions"))
+        # Reset only the suite-owned schema. PostgreSQL extensions commonly live
+        # in `public`; dropping that schema also drops pgvector and requires a
+        # superuser to restore it.
+        await conn.execute(text(f"DROP SCHEMA IF EXISTS {TEST_SCHEMA} CASCADE"))
+        await conn.execute(text(f"CREATE SCHEMA {TEST_SCHEMA}"))
+        await conn.execute(
+            text(f"SET search_path TO {TEST_SCHEMA}, public, extensions")
+        )
         await conn.run_sync(Base.metadata.create_all)
 
     yield engine

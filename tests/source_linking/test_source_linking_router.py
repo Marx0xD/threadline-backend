@@ -5,10 +5,16 @@ from unittest.mock import AsyncMock
 
 from fastapi.testclient import TestClient
 
+from app.features.authentication.dependencies.get_current_threadline_user import (
+    get_current_threadline_user,
+)
 from app.features.source_linking.dependencies.source_link_query_service_dep import (
     get_source_link_query_service,
 )
 from app.features.source_linking.repository import SourceLinkRepositoryError
+from app.features.threadline_project.dependencies.project_service_dep import (
+    get_threadline_project_service,
+)
 from app.main import app
 
 PROJECT_ID = uuid.UUID("00000000-0000-0000-0000-000000000501")
@@ -93,6 +99,14 @@ def make_source_link(*, nullable: bool = False) -> SimpleNamespace:
 
 def get_with_service(service: SimpleNamespace, *, path: str | None = None):
     app.dependency_overrides[get_source_link_query_service] = lambda: service
+    app.dependency_overrides[get_current_threadline_user] = lambda: SimpleNamespace(
+        id=uuid.uuid4()
+    )
+    app.dependency_overrides[get_threadline_project_service] = lambda: SimpleNamespace(
+        get_project_by_internal_id=AsyncMock(
+            return_value=SimpleNamespace(id=PROJECT_ID)
+        )
+    )
     try:
         return TestClient(app).get(
             path or f"/api/v1/source-linking/projects/{PROJECT_ID}/flows/{FLOW_ID}"

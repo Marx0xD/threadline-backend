@@ -7,6 +7,7 @@ from pydantic import TypeAdapter, ValidationError
 from app.features.source_retrieval.connection_registry import SourceClientConnection
 from app.features.source_retrieval.dependencies import (
     PendingSourceRequestsDep,
+    SourceClientProjectIdDep,
     SourceConnectionRegistryDep,
 )
 from app.features.source_retrieval.exceptions import SourceClientCommunicationError
@@ -36,6 +37,7 @@ async def source_client_websocket(
     websocket: WebSocket,
     registry: SourceConnectionRegistryDep,
     pending_requests: PendingSourceRequestsDep,
+    ingestion_project_id: SourceClientProjectIdDep,
 ) -> None:
     await websocket.accept()
     connection: SourceClientConnection | None = None
@@ -44,6 +46,10 @@ async def source_client_websocket(
         try:
             hello = SourceClientHello.model_validate(await websocket.receive_json())
         except (JSONDecodeError, TypeError, ValidationError, ValueError):
+            await _close_safely(websocket, code=status.WS_1008_POLICY_VIOLATION)
+            return
+
+        if hello.project_id != ingestion_project_id:
             await _close_safely(websocket, code=status.WS_1008_POLICY_VIOLATION)
             return
 

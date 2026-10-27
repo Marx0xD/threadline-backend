@@ -17,6 +17,9 @@ from app.features.debug_context.service import (
     ReconstructedFlowCaseNotFoundError,
     RelevantSourceSymbolNotFoundError,
 )
+from app.features.threadline_project.dependencies.project_ownership_dep import (
+    OwnedInternalProjectIdDep,
+)
 
 router = APIRouter(
     prefix="/ai",
@@ -29,21 +32,17 @@ router = APIRouter(
     response_model=ApiResponse[AIDebugAnalysis],
 )
 async def analyze_debug_context(
-    project_id: UUID,
+    project_id: OwnedInternalProjectIdDep,
     flow_id: str,
     diagnostic_report_id: UUID,
-    debug_context_service: DebugContextService = Depends(
-        get_debug_context_service
-        ),
-        ai_analysis_service: AIAnalysisService = Depends(
-        get_ai_analysis_service
-    ),
+    debug_context_service: DebugContextService = Depends(get_debug_context_service),
+    ai_analysis_service: AIAnalysisService = Depends(get_ai_analysis_service),
 ) -> ApiResponse:
     try:
         debug_context = await debug_context_service.build_context(
             project_id=project_id,
             flow_id=flow_id,
-            diagnostic_report_id=diagnostic_report_id
+            diagnostic_report_id=diagnostic_report_id,
         )
         analysis = await ai_analysis_service.analyze(debug_context=debug_context)
         return ApiResponse(data=analysis)
@@ -63,17 +62,15 @@ async def analyze_debug_context(
         ) from exc
     except LLMInvalidResponseError as exc:
         raise HTTPException(
-        status_code=status.HTTP_502_BAD_GATEWAY,
-        detail=str(exc),
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail=str(exc),
         ) from exc
     except (
-    ReconstructedFlowCaseNotFoundError,
-    DiagnosticReportNotFoundError,
-    RelevantSourceSymbolNotFoundError,
+        ReconstructedFlowCaseNotFoundError,
+        DiagnosticReportNotFoundError,
+        RelevantSourceSymbolNotFoundError,
     ) as exc:
         raise HTTPException(
-        status_code=status.HTTP_404_NOT_FOUND,
-        detail=str(exc),
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
         ) from exc
-
-

@@ -8,6 +8,9 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
+from app.features.authentication.dependencies.get_current_threadline_user import (
+    get_current_threadline_user,
+)
 from app.features.flow_diagnostics.dependencies.flow_diagnostic_dep import (
     get_flow_diagnostic_service,
 )
@@ -26,6 +29,7 @@ from app.features.threadline_project.dependencies.project_service_dep import (
 from app.main import app
 
 PROJECT_ID = UUID("00000000-0000-0000-0000-000000000123")
+OWNER_ID = UUID("00000000-0000-0000-0000-000000000124")
 
 
 def _report() -> FlowDiagnosticReport:
@@ -70,6 +74,9 @@ def _install_http_overrides(service, *, internal_project_id=PROJECT_ID) -> None:
         )
     )
     app.dependency_overrides[get_threadline_project_service] = lambda: project_service
+    app.dependency_overrides[get_current_threadline_user] = lambda: SimpleNamespace(
+        id=OWNER_ID
+    )
     app.dependency_overrides[get_flow_diagnostic_service] = lambda: service
 
 
@@ -387,9 +394,7 @@ def test_report_api_preserves_summary_and_evidence_references() -> None:
 def test_flow_report_api_returns_multiple_historical_reports() -> None:
     older = _report()
     newer = older.model_copy(update={"evidence_hash": "b" * 64})
-    service = _service(
-        list_reports_for_flow=AsyncMock(return_value=[newer, older])
-    )
+    service = _service(list_reports_for_flow=AsyncMock(return_value=[newer, older]))
     _install_http_overrides(service)
 
     try:

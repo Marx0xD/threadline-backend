@@ -7,6 +7,8 @@ import app.features.threadline_project.service as service_module
 from app.features.threadline_project.schema import ProjectCreateRequest
 from app.features.threadline_project.service import ThreadlineProjectService
 
+OWNER_ID = uuid4()
+
 
 class FakeTransaction:
     async def __aenter__(self):
@@ -36,8 +38,9 @@ class FakeThreadlineProjectRepository:
         self.resolved_prefix = None
         self.resolved_ingestion_key = None
 
-    async def create_project(self, project_data):
+    async def create_project(self, project_data, owner_id):
         self.created_project_data = project_data
+        self.owner_id = owner_id
 
         return SimpleNamespace(
             id=uuid4(),
@@ -45,13 +48,15 @@ class FakeThreadlineProjectRepository:
             project_name=project_data.project_name,
         )
 
-    async def get_projects(self):
+    async def get_projects(self, owner_id):
         self.get_projects_called = True
+        self.owner_id = owner_id
         return self.projects
 
-    async def get_project_by_id(self, project_id):
+    async def get_project_by_id(self, project_id, owner_id):
         self.get_projects_called = True
         self.requested_project_id = project_id
+        self.owner_id = owner_id
         for project in self.projects:
             if project.project_id == project_id:
                 return project
@@ -78,9 +83,10 @@ class FakeThreadlineProjectRepository:
 
         return raw_secret
 
-    async def update_project(self, project_id: str, name: str):
+    async def update_project(self, project_id: str, name: str, owner_id):
         self.update_name = name
         self.updated_project_id = project_id
+        self.owner_id = owner_id
         self.updated_project = {"project_id": project_id, "project_name": name}
         return self.updated_project
 
@@ -112,8 +118,12 @@ async def test_create_project_creates_project_and_default_ingestion_key(monkeypa
     service = ThreadlineProjectService(fake_db)
     service.repository = fake_repository
 
-    result = await service.create_project(project_data=project_data)
+    result = await service.create_project(
+        project_data=project_data,
+        owner_id=OWNER_ID,
+    )
     assert fake_repository.created_project_data.project_name == "Test Project"
+    assert fake_repository.owner_id == OWNER_ID
 
     assert fake_repository.created_ingestion_key_data["raw_secret"] == fixed_raw_key
     assert fake_repository.created_ingestion_key_data["prefix"] == fixed_raw_key[:16]
@@ -139,7 +149,7 @@ async def test_get_projects_returns_projects_from_repository():
     service = ThreadlineProjectService(fake_db)
     service.repository = fake_repository
 
-    result = await service.get_projects()
+    result = await service.get_projects(owner_id=OWNER_ID)
 
     assert fake_repository.get_projects_called is True
     assert result == [project]
@@ -161,7 +171,7 @@ async def test_get_project_by_id_returns_project_from_repository():
     service = ThreadlineProjectService(fake_db)
     service.repository = fake_repository
 
-    result = await service.get_project_by_id("project_123")
+    result = await service.get_project_by_id("project_123", owner_id=OWNER_ID)
 
     assert fake_repository.requested_project_id == "project_123"
     assert result == project
@@ -198,7 +208,10 @@ async def test_rotate_ingestion_key_revokes_old_key_and_creates_new_key(monkeypa
     service = ThreadlineProjectService(fake_db)
     service.repository = fake_repository
 
-    result = await service.rotate_ingestion_key(project_id="project_123")
+    result = await service.rotate_ingestion_key(
+        project_id="project_123",
+        owner_id=OWNER_ID,
+    )
 
     assert fake_repository.requested_project_id == "project_123"
     assert fake_repository.revoked_project_id_fk == project.id
@@ -247,7 +260,10 @@ async def test_rotate_ingestion_key_returns_none_when_active_ingestion_key_does_
     service = ThreadlineProjectService(fake_db)
     service.repository = fake_repository
 
-    result = await service.rotate_ingestion_key(project_id="project_123")
+    result = await service.rotate_ingestion_key(
+        project_id="project_123",
+        owner_id=OWNER_ID,
+    )
     assert result is None
     assert fake_repository.requested_project_id == "project_123"
     assert fake_repository.revoked_project_id_fk == project.id
@@ -269,7 +285,9 @@ async def test_update_project_returns_updated_project_from_repository():
     service = ThreadlineProjectService(fake_db)
     service.repository = fake_repository
     updated_project = await service.update_project(
-        project_id=project.project_id, name="test-project"
+        project_id=project.project_id,
+        name="test-project",
+        owner_id=OWNER_ID,
     )
     print(updated_project)
     assert fake_repository.update_name == updated_project["project_name"]
