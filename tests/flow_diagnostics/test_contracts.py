@@ -18,10 +18,12 @@ from app.features.flow_diagnostics.schemas import (
     DiagnosticSummary,
     FlowDiagnosticItem,
     FlowDiagnosticReport,
+    PersistedFlowDiagnosticReport,
 )
 
 CASE_ID = UUID("00000000-0000-0000-0000-000000000123")
 PROJECT_ID = UUID("00000000-0000-0000-0000-000000000456")
+REPORT_ID = UUID("00000000-0000-0000-0000-000000000789")
 
 
 def _evidence_reference(**overrides: Any) -> dict[str, Any]:
@@ -437,6 +439,18 @@ def test_report_identity_serializes_correctly() -> None:
     assert serialized["reconstructed_flow_case_id"] == str(CASE_ID)
     assert serialized["project_id"] == str(PROJECT_ID)
     assert serialized["flow_id"] == "flow-123"
+
+
+def test_persisted_report_adds_database_identity_without_changing_artifact_contract() -> (
+    None
+):
+    report = PersistedFlowDiagnosticReport(report_id=REPORT_ID, **_report())
+
+    assert report.report_id == REPORT_ID
+    assert set(PersistedFlowDiagnosticReport.model_fields) == {
+        *FlowDiagnosticReport.model_fields,
+        "report_id",
+    }
 
 
 def test_nested_evidence_references_serialize_correctly() -> None:

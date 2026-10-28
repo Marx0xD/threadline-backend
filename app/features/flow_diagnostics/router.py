@@ -10,7 +10,7 @@ from app.features.flow_reconstruction.dependencies.flow_project_id_dep import (
     FlowProjectIdDep,
 )
 from app.common.schemas import ApiResponse
-from app.features.flow_diagnostics.schemas import FlowDiagnosticReport
+from app.features.flow_diagnostics.schemas import PersistedFlowDiagnosticReport
 from app.features.flow_diagnostics.service import (
     FlowDiagnosticPersistenceError,
     FlowDiagnosticServiceError,
@@ -25,7 +25,7 @@ router = APIRouter(
 
 @router.post(
     "/projects/{project_id}/flows/{flow_id}",
-    response_model=ApiResponse[FlowDiagnosticReport],
+    response_model=ApiResponse[PersistedFlowDiagnosticReport],
     status_code=status.HTTP_200_OK,
 )
 async def diagnose_flow(
@@ -33,7 +33,7 @@ async def diagnose_flow(
     project_id: FlowProjectIdDep,
     flow_id: str,
     service: FlowDiagnosticServiceDep,
-) -> ApiResponse:
+) -> ApiResponse[PersistedFlowDiagnosticReport]:
     """
     Produce or reuse diagnostics for the current reconstructed flow.
 
@@ -41,7 +41,7 @@ async def diagnose_flow(
     - accept project_id and flow_id
     - delegate to FlowDiagnosticService.diagnose_flow(...)
     - translate service-layer failures into HTTP responses
-    - return FlowDiagnosticReport
+    - return PersistedFlowDiagnosticReport
     """
     try:
         report = await service.diagnose_flow(
@@ -65,7 +65,7 @@ async def diagnose_flow(
 
 @router.get(
     "/projects/{project_id}/flows/{flow_id}/latest",
-    response_model=ApiResponse[FlowDiagnosticReport],
+    response_model=ApiResponse[PersistedFlowDiagnosticReport],
     status_code=status.HTTP_200_OK,
 )
 async def get_latest_diagnostic_report(
@@ -73,7 +73,7 @@ async def get_latest_diagnostic_report(
     project_id: FlowProjectIdDep,
     flow_id: str,
     service: FlowDiagnosticServiceDep,
-) -> ApiResponse:
+) -> ApiResponse[PersistedFlowDiagnosticReport]:
     """
     Return the most recently persisted diagnostic report for a flow.
 
@@ -81,7 +81,7 @@ async def get_latest_diagnostic_report(
     - accept project_id and flow_id
     - delegate to FlowDiagnosticService.get_latest_report(...)
     - return 404 when no persisted report exists
-    - return FlowDiagnosticReport
+    - return PersistedFlowDiagnosticReport
     """
     try:
         latest_report = await service.get_latest_report(
@@ -108,7 +108,7 @@ async def get_latest_diagnostic_report(
 
 @router.get(
     "/projects/{project_id}/reports/{report_id}",
-    response_model=ApiResponse[FlowDiagnosticReport],
+    response_model=ApiResponse[PersistedFlowDiagnosticReport],
     status_code=status.HTTP_200_OK,
 )
 async def get_diagnostic_report_by_id(
@@ -116,7 +116,7 @@ async def get_diagnostic_report_by_id(
     project_id: FlowProjectIdDep,
     report_id: UUID,
     service: FlowDiagnosticServiceDep,
-) -> ApiResponse[FlowDiagnosticReport]:
+) -> ApiResponse[PersistedFlowDiagnosticReport]:
     try:
         report = await service.get_report_by_id(
             project_id=project_id,
@@ -137,7 +137,7 @@ async def get_diagnostic_report_by_id(
 
 @router.get(
     "/projects/{project_id}/flows/{flow_id}/reports",
-    response_model=ApiResponse[list[FlowDiagnosticReport]],
+    response_model=ApiResponse[list[PersistedFlowDiagnosticReport]],
     status_code=status.HTTP_200_OK,
 )
 async def list_diagnostic_reports_for_flow(
@@ -147,7 +147,7 @@ async def list_diagnostic_reports_for_flow(
     service: FlowDiagnosticServiceDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
-) -> ApiResponse[list[FlowDiagnosticReport]]:
+) -> ApiResponse[list[PersistedFlowDiagnosticReport]]:
     try:
         reports = await service.list_reports_for_flow(
             project_id=project_id,
@@ -168,7 +168,7 @@ async def list_diagnostic_reports_for_flow(
 
 @router.get(
     "/projects/{project_id}/reports",
-    response_model=ApiResponse[list[FlowDiagnosticReport]],
+    response_model=ApiResponse[list[PersistedFlowDiagnosticReport]],
     status_code=status.HTTP_200_OK,
 )
 async def list_diagnostic_reports_for_project(
@@ -177,7 +177,7 @@ async def list_diagnostic_reports_for_project(
     service: FlowDiagnosticServiceDep,
     limit: Annotated[int, Query(ge=1, le=100)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
-) -> ApiResponse[list[FlowDiagnosticReport]]:
+) -> ApiResponse[list[PersistedFlowDiagnosticReport]]:
     try:
         reports = await service.list_reports_for_project(
             project_id=project_id,

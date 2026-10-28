@@ -5,7 +5,10 @@ from uuid import UUID
 
 import pytest
 
-from app.features.debug_context.builder import DebugContextBuilder
+from app.features.debug_context.builder import (
+    DebugContextBuilder,
+    DebugContextIdentityMismatchError,
+)
 from app.features.debug_context.contracts import RelevantSourceSymbol
 from app.features.flow_diagnostics.schemas import FlowDiagnosticReport
 from app.features.flow_reconstruction.models import ReconstructedFlowCase
@@ -187,7 +190,7 @@ def test_build_rejects_mismatched_case_and_report(
         report=_report(**report_overrides),
     )
 
-    with pytest.raises(ValueError, match=mismatched_field):
+    with pytest.raises(DebugContextIdentityMismatchError, match=mismatched_field):
         builder.build()
 
 

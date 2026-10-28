@@ -21,7 +21,7 @@ from app.features.flow_diagnostics.router import (
     list_diagnostic_reports_for_project,
     router,
 )
-from app.features.flow_diagnostics.schemas import FlowDiagnosticReport
+from app.features.flow_diagnostics.schemas import PersistedFlowDiagnosticReport
 from app.features.flow_diagnostics.service import FlowDiagnosticServiceError
 from app.features.threadline_project.dependencies.project_service_dep import (
     get_threadline_project_service,
@@ -30,11 +30,16 @@ from app.main import app
 
 PROJECT_ID = UUID("00000000-0000-0000-0000-000000000123")
 OWNER_ID = UUID("00000000-0000-0000-0000-000000000124")
+REPORT_ID = UUID("00000000-0000-0000-0000-000000000125")
+OTHER_REPORT_ID = UUID("00000000-0000-0000-0000-000000000126")
 
 
-def _report() -> FlowDiagnosticReport:
-    return FlowDiagnosticReport.model_validate(
+def _report(
+    report_id: UUID = REPORT_ID,
+) -> PersistedFlowDiagnosticReport:
+    return PersistedFlowDiagnosticReport.model_validate(
         {
+            "report_id": str(report_id),
             "reconstructed_flow_case_id": str(uuid4()),
             "project_id": str(PROJECT_ID),
             "flow_id": "flow-1",
@@ -311,6 +316,11 @@ def test_all_diagnostic_routes_resolve_public_project_id_to_internal_uuid(
         app.dependency_overrides.clear()
 
     assert response.status_code == 200
+    response_data = response.json()["data"]
+    if service_method.startswith("list_"):
+        assert [item["report_id"] for item in response_data] == [str(REPORT_ID)]
+    else:
+        assert response_data["report_id"] == str(REPORT_ID)
     method = getattr(service, service_method)
     assert method.await_args.kwargs["project_id"] == PROJECT_ID
 
@@ -332,7 +342,7 @@ def test_report_by_id_is_not_exposed_through_another_public_project() -> None:
 
 
 def test_report_api_preserves_summary_and_evidence_references() -> None:
-    report = FlowDiagnosticReport.model_validate(
+    report = PersistedFlowDiagnosticReport.model_validate(
         {
             **_report().model_dump(mode="json"),
             "summary": {
@@ -374,6 +384,7 @@ def test_report_api_preserves_summary_and_evidence_references() -> None:
 
     assert response.status_code == 200
     data = response.json()["data"]
+    assert data["report_id"] == str(REPORT_ID)
     assert data["summary"] == {
         "result": "issues_detected",
         "coverage": "partial",
@@ -393,7 +404,12 @@ def test_report_api_preserves_summary_and_evidence_references() -> None:
 
 def test_flow_report_api_returns_multiple_historical_reports() -> None:
     older = _report()
-    newer = older.model_copy(update={"evidence_hash": "b" * 64})
+    newer = older.model_copy(
+        update={
+            "report_id": OTHER_REPORT_ID,
+            "evidence_hash": "b" * 64,
+        }
+    )
     service = _service(list_reports_for_flow=AsyncMock(return_value=[newer, older]))
     _install_http_overrides(service)
 
@@ -408,4 +424,8 @@ def test_flow_report_api_returns_multiple_historical_reports() -> None:
     assert [report["evidence_hash"] for report in response.json()["data"]] == [
         "b" * 64,
         "a" * 64,
+    ]
+    assert [report["report_id"] for report in response.json()["data"]] == [
+        str(OTHER_REPORT_ID),
+        str(REPORT_ID),
     ]

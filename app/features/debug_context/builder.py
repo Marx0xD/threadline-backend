@@ -14,6 +14,10 @@ from app.features.flow_diagnostics.schemas import FlowDiagnosticReport
 from app.features.flow_reconstruction.models import ReconstructedFlowCase
 
 
+class DebugContextIdentityMismatchError(ValueError):
+    """Raised when a report and reconstructed case identify different runs."""
+
+
 class DebugContextBuilder:
     """Build one transient debug context from already-retrieved artifacts."""
 
@@ -91,7 +95,7 @@ class DebugContextBuilder:
 
         for field_name, case_value, report_value in comparisons:
             if case_value != report_value:
-                raise ValueError(
+                raise DebugContextIdentityMismatchError(
                     f"Diagnostic report {field_name} does not match "
                     "the reconstructed case"
                 )
