@@ -7,6 +7,7 @@ from uuid import UUID
 import pytest
 
 from app.features.debug_context.service import (
+    DebugContextConsistencyError,
     DebugContextService,
     DiagnosticReportNotFoundError,
     ReconstructedFlowCaseNotFoundError,
@@ -200,7 +201,10 @@ async def test_service_retrieves_inputs_and_builds_without_persistence_or_ai() -
     )
     diagnostic_repository = SimpleNamespace(
         get_by_id=AsyncMock(
-            return_value=SimpleNamespace(report_payload=_report_payload())
+            return_value=SimpleNamespace(
+                id=REPORT_ID,
+                report_payload=_report_payload(),
+            )
         )
     )
     source_intelligence_service = SimpleNamespace(
@@ -345,6 +349,47 @@ async def test_service_does_not_conflate_missing_report_with_repository_failure(
 
     with pytest.raises(RuntimeError, match="database unavailable"):
         await failing_service.build_context(
+            project_id=PROJECT_ID,
+            flow_id="flow-1",
+            diagnostic_report_id=REPORT_ID,
+        )
+
+
+@pytest.mark.asyncio
+async def test_service_translates_stale_report_identity_to_consistency_error() -> None:
+    stale_payload = {
+        **_report_payload(),
+        "evidence_hash": "f" * 64,
+    }
+    service = DebugContextService(
+        reconstructed_flow_repository=SimpleNamespace(
+            get_case_by_project_and_flow=AsyncMock(return_value=_case())
+        ),
+        diagnostic_repository=SimpleNamespace(
+            get_by_id=AsyncMock(
+                return_value=SimpleNamespace(
+                    id=REPORT_ID,
+                    report_payload=stale_payload,
+                )
+            )
+        ),
+        source_intelligence_service=SimpleNamespace(
+            resolve_snapshot_by_source_version=AsyncMock(
+                return_value=SnapshotResolution(
+                    status="waiting_snapshot",
+                    source_version_key=SOURCE_VERSION_KEY,
+                    snapshot=None,
+                )
+            )
+        ),
+        source_intelligence_repository=SimpleNamespace(),
+        source_link_repository=SimpleNamespace(
+            get_by_project_and_flow_id=AsyncMock(return_value=None)
+        ),
+    )
+
+    with pytest.raises(DebugContextConsistencyError, match="evidence_hash"):
+        await service.build_context(
             project_id=PROJECT_ID,
             flow_id="flow-1",
             diagnostic_report_id=REPORT_ID,

@@ -2,7 +2,10 @@ from collections.abc import Sequence
 from typing import Literal
 from uuid import UUID
 
-from app.features.debug_context.builder import DebugContextBuilder
+from app.features.debug_context.builder import (
+    DebugContextBuilder,
+    DebugContextIdentityMismatchError,
+)
 from app.features.debug_context.contracts import DebugContext, RelevantSourceSymbol
 from app.features.flow_diagnostics.repository import FlowDiagnosticReportRepository
 from app.features.flow_diagnostics.schemas import FlowDiagnosticReport
@@ -117,7 +120,10 @@ class DebugContextService:
             source_snapshot_id=source_snapshot_id,
             relevant_source_symbols=relevant_source_symbols,
         )
-        return builder.build()
+        try:
+            return builder.build()
+        except DebugContextIdentityMismatchError as exc:
+            raise DebugContextConsistencyError(str(exc)) from exc
 
     async def _resolve_source_snapshot_id(
         self,

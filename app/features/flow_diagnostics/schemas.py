@@ -155,3 +155,7 @@ class DiagnosticContextAvailability(BaseModel):
         default=None,
         min_length=1,
     )
+
+
+class PersistedFlowDiagnosticReport(FlowDiagnosticReport):
+    report_id: UUID

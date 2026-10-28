@@ -11,7 +11,10 @@ from app.features.flow_diagnostics.repository import (
     FlowDiagnosticReportRepository,
     FlowDiagnosticReportRepositoryError,
 )
-from app.features.flow_diagnostics.schemas import FlowDiagnosticReport
+from app.features.flow_diagnostics.schemas import (
+    FlowDiagnosticReport,
+    PersistedFlowDiagnosticReport,
+)
 from app.features.flow_reconstruction.repository import (
     ReconstructedFlowCaseRepository,
 )
@@ -52,7 +55,7 @@ class FlowDiagnosticService:
         *,
         project_id: UUID,
         flow_id: str,
-    ) -> FlowDiagnosticReport:
+    ) -> PersistedFlowDiagnosticReport:
         """
         Return diagnostics for the current reconstructed flow.
 
@@ -106,7 +109,7 @@ class FlowDiagnosticService:
         )
 
         try:
-            await self._persist_report(report=report)
+            persisted_report = await self._persist_report(report=report)
             await self.db.commit()
 
         except FlowDiagnosticReportConstraintError:
@@ -140,14 +143,14 @@ class FlowDiagnosticService:
             await self.db.rollback()
             raise
 
-        return report
+        return self._deserialize_report(persisted_report=persisted_report)
 
     async def get_latest_report(
         self,
         *,
         project_id: UUID,
         flow_id: str,
-    ) -> FlowDiagnosticReport | None:
+    ) -> PersistedFlowDiagnosticReport | None:
         """
         Return the most recently persisted diagnostic report.
 
@@ -175,7 +178,7 @@ class FlowDiagnosticService:
         *,
         project_id: UUID,
         report_id: UUID,
-    ) -> FlowDiagnosticReport | None:
+    ) -> PersistedFlowDiagnosticReport | None:
         """Return one project-scoped persisted diagnostic report."""
         try:
             persisted_report = await self.diagnostic_repository.get_by_id(
@@ -198,7 +201,7 @@ class FlowDiagnosticService:
         flow_id: str,
         limit: int,
         offset: int,
-    ) -> list[FlowDiagnosticReport]:
+    ) -> list[PersistedFlowDiagnosticReport]:
         """Return project-scoped diagnostic history for one flow."""
         try:
             persisted_reports = await self.diagnostic_repository.list_for_flow(
@@ -222,7 +225,7 @@ class FlowDiagnosticService:
         project_id: UUID,
         limit: int,
         offset: int,
-    ) -> list[FlowDiagnosticReport]:
+    ) -> list[PersistedFlowDiagnosticReport]:
         """Return persisted diagnostic reports for a project."""
         try:
             persisted_reports = await self.diagnostic_repository.list_for_project(
@@ -317,12 +320,15 @@ class FlowDiagnosticService:
         self,
         *,
         persisted_report: FlowDiagnosticReportModel,
-    ) -> FlowDiagnosticReport:
+    ) -> PersistedFlowDiagnosticReport:
         """
         Convert the persisted JSONB payload back into the report schema.
         """
-        return FlowDiagnosticReport.model_validate(
-            persisted_report.report_payload
+        return PersistedFlowDiagnosticReport.model_validate(
+            {
+                **persisted_report.report_payload,
+                "report_id": persisted_report.id,
+            }
         )
         
     from typing import Any
