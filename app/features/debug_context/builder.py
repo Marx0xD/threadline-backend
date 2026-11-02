@@ -179,6 +179,12 @@ class DebugContextBuilder:
                 continue
 
             error = error_by_event_id.get(event_id)
+            source_locations = error.get("source_locations") if error else []
+            if not isinstance(source_locations, Sequence) or isinstance(
+                source_locations,
+                (str, bytes),
+            ):
+                source_locations = []
             selected_events.append(
                 DebugTimelineEvent(
                     event_id=event_id,
@@ -194,6 +200,12 @@ class DebugContextBuilder:
                     duration_ms=event.get("duration_ms"),
                     error_type=error.get("error_type") if error else None,
                     error_message=(error.get("error_message") if error else None),
+                    traceback=error.get("traceback") if error else None,
+                    source_locations=[
+                        location
+                        for location in source_locations
+                        if isinstance(location, Mapping)
+                    ],
                 )
             )
             emitted_event_ids.add(event_id)

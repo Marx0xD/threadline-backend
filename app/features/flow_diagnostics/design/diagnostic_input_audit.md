@@ -101,7 +101,7 @@ The persisted builder shape and the response schema are not identical. `Reconstr
 ### Error extraction
 
 - The builder filters `has_error` events and persists every resulting error item; it also persists case and operation error counts (`builder.py:357-377`). No builder-calculated error entry or count is discarded.
-- `error.code` and `error.stack` are not copied into reconstruction. They are **NOT COPIED INTO RECONSTRUCTION**, not builder calculations, and remain available only on referenced `raw_event.error`.
+- `error.stack` is copied into the reconstructed error entry together with a compact set of parsed traceback and OpenTelemetry function locations. `error.code` and the remainder of the raw error payload are **NOT COPIED INTO RECONSTRUCTION** and remain available only on referenced `raw_event.error`.
 - The builder does not calculate a distinct-exception count, handled/unhandled state, or exception taxonomy.
 
 ### Database summary construction

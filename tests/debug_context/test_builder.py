@@ -234,6 +234,28 @@ def test_select_events_includes_references_and_required_context_in_timeline_orde
                 "event_id": "error-event",
                 "error_type": "RuntimeError",
                 "error_message": "order failed",
+                "traceback": (
+                    "Traceback (most recent call last):\n"
+                    '  File "/srv/orders/app/api/orders.py", line 48, '
+                    "in create_order\n"
+                    "RuntimeError: order failed\n"
+                ),
+                "source_locations": [
+                    {
+                        "event_id": "error-event",
+                        "file_path": "/srv/orders/app/api/orders.py",
+                        "line_number": 48,
+                        "function_name": "create_order",
+                        "exception_type": "RuntimeError",
+                        "exception_message": "order failed",
+                        "evidence_source": "python_traceback",
+                        "line_semantics": "executed_line",
+                        "frame_index": 0,
+                        "is_application_frame": True,
+                        "is_http_entrypoint": True,
+                        "is_exception_origin": True,
+                    }
+                ],
             }
         ],
     )
@@ -273,6 +295,14 @@ def test_select_events_includes_references_and_required_context_in_timeline_orde
     assert error_event.is_error is True
     assert error_event.error_type == "RuntimeError"
     assert error_event.error_message == "order failed"
+    assert error_event.traceback is not None
+    assert len(error_event.source_locations) == 1
+    assert error_event.source_locations[0].event_id == "error-event"
+    assert error_event.source_locations[0].file_path == (
+        "/srv/orders/app/api/orders.py"
+    )
+    assert error_event.source_locations[0].line_number == 48
+    assert error_event.source_locations[0].is_exception_origin is True
 
 
 def _operation_tree() -> list[dict[str, Any]]:
