@@ -315,3 +315,105 @@ def test_build_case_values_serializes_case_file_datetimes_to_iso_strings() -> No
         case_file["evidence"]["last_event_timestamp"] == completed_timestamp.isoformat()
     )
     json.dumps(case_file)
+
+
+def test_build_errors_preserves_traceback_and_extracts_source_locations() -> None:
+    traceback_text = """Traceback (most recent call last):
+  File "/srv/orders/.venv/lib/python3.12/site-packages/starlette/routing.py", line 75, in app
+    await response(scope, receive, send)
+  File "/srv/orders/app/api/orders.py", line 48, in create_order
+    total = calculate_discount(order)
+  File "/srv/orders/app/services/pricing.py", line 19, in calculate_discount
+    return total * 0.10
+TypeError: unsupported operand type(s)
+"""
+    failed_event = _runtime_event(
+        event_id="event-failed",
+        operation_id="op-http",
+        event_kind="http.request.failed",
+        status="failed",
+        has_error=True,
+    )
+    failed_event.error_type = "TypeError"
+    failed_event.error_message = "unsupported operand type(s)"
+    failed_event.raw_event = {
+        "error": {
+            "type": failed_event.error_type,
+            "message": failed_event.error_message,
+            "stack": traceback_text,
+        },
+        "otel": {
+            "spans": [
+                {
+                    "attributes": {
+                        "threadline.span.kind": "user.function",
+                        "threadline.auto_trace": True,
+                        "code.filepath": "/srv/orders/app/api/orders.py",
+                        "code.lineno": 35,
+                        "code.function": "create_order",
+                    },
+                    "operation_id": "op-entrypoint",
+                    "parent_operation_id": "op-http",
+                },
+                {
+                    "attributes": {
+                        "threadline.span.kind": "user.function",
+                        "threadline.auto_trace": True,
+                        "code.filepath": "/srv/orders/app/services/pricing.py",
+                        "code.lineno": 12,
+                        "code.function": "calculate_discount",
+                    },
+                    "operation_id": "op-pricing",
+                    "parent_operation_id": "op-entrypoint",
+                },
+            ]
+        },
+    }
+
+    errors = FlowCaseBuilder()._build_errors([failed_event])
+
+    assert len(errors) == 1
+    error = errors[0]
+    assert error["traceback"] == traceback_text
+
+    traceback_locations = [
+        location
+        for location in error["source_locations"]
+        if location["evidence_source"] == "python_traceback"
+    ]
+    assert [
+        (
+            location["file_path"],
+            location["line_number"],
+            location["function_name"],
+        )
+        for location in traceback_locations
+    ] == [
+        ("/srv/orders/app/api/orders.py", 48, "create_order"),
+        (
+            "/srv/orders/app/services/pricing.py",
+            19,
+            "calculate_discount",
+        ),
+    ]
+    assert traceback_locations[0]["is_http_entrypoint"] is True
+    assert traceback_locations[0]["is_exception_origin"] is False
+    assert traceback_locations[1]["is_exception_origin"] is True
+    assert all(
+        location["event_id"] == "event-failed"
+        and location["exception_type"] == "TypeError"
+        and location["exception_message"] == "unsupported operand type(s)"
+        for location in traceback_locations
+    )
+
+    function_locations = [
+        location
+        for location in error["source_locations"]
+        if location["evidence_source"] == "otel_function_span"
+    ]
+    assert [location["line_number"] for location in function_locations] == [35, 12]
+    assert all(
+        location["line_semantics"] == "function_definition"
+        and location["is_exception_origin"] is False
+        for location in function_locations
+    )

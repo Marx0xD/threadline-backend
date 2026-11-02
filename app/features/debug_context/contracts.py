@@ -43,6 +43,33 @@ class DebugFlowSummary(DebugContextContract):
     source_version_selection_rule: str | None = None
 
 
+class DebugSourceLocation(DebugContextContract):
+    event_id: str
+    file_path: str
+    line_number: int = Field(ge=1)
+    function_name: str | None = None
+
+    exception_type: str | None = None
+    exception_message: str | None = None
+
+    evidence_source: Literal[
+        "python_traceback",
+        "otel_function_span",
+    ]
+    line_semantics: Literal[
+        "executed_line",
+        "function_definition",
+    ]
+    frame_index: int | None = Field(default=None, ge=0)
+
+    operation_id: str | None = None
+    parent_operation_id: str | None = None
+
+    is_application_frame: bool
+    is_http_entrypoint: bool = False
+    is_exception_origin: bool = False
+
+
 class DebugTimelineEvent(DebugContextContract):
     event_id: str
     timestamp: datetime
@@ -61,6 +88,8 @@ class DebugTimelineEvent(DebugContextContract):
 
     error_type: str | None = None
     error_message: str | None = None
+    traceback: str | None = None
+    source_locations: list[DebugSourceLocation] = Field(default_factory=list)
 
 
 class DebugOperationSummary(DebugContextContract):

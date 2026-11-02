@@ -1,6 +1,9 @@
 import hashlib
 import json
+import posixpath
+import re
 import uuid
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any, Literal
@@ -12,6 +15,30 @@ SourceVersionSelectionRule = Literal[
     "latest_keyed_event",
     "no_keyed_event",
 ]
+
+_TRACEBACK_FRAME_PATTERN = re.compile(
+    r"""^[\s|+]*File (?P<quote>["'])(?P<file_path>.+?)(?P=quote), """
+    r"line (?P<line_number>\d+)(?:, in (?P<function_name>.+?))?\s*$"
+)
+_NON_APPLICATION_PATH_PARTS = frozenset(
+    {
+        ".tox",
+        ".venv",
+        "anyio",
+        "asyncio",
+        "dist-packages",
+        "fastapi",
+        "opentelemetry",
+        "site-packages",
+        "starlette",
+        "threadline-python-sdk",
+        "venv",
+    }
+)
+_PYTHON_STDLIB_PATH_PATTERN = re.compile(
+    r"(?:^|/)(?:lib/)?python\d+(?:\.\d+)?(?:/|$)",
+    re.IGNORECASE,
+)
 
 
 @dataclass(frozen=True)
@@ -363,6 +390,8 @@ class FlowCaseBuilder:
         for event in events:
             if not event.has_error:
                 continue
+
+            traceback_text = self._extract_traceback(event)
             error = {
                 "event_id": event.event_id,
                 "event_kind": event.event_kind,
@@ -372,9 +401,268 @@ class FlowCaseBuilder:
                 "error_type": event.error_type,
                 "error_message": event.error_message,
                 "timestamp": event.event_timestamp.isoformat(),
+                "traceback": traceback_text,
+                "source_locations": self._build_source_locations(
+                    event=event,
+                    traceback_text=traceback_text,
+                ),
             }
             error_events.append(error)
         return error_events
+
+    def _extract_traceback(self, event: RawRuntimeEvent) -> str | None:
+        raw_event = event.raw_event
+        if not isinstance(raw_event, Mapping):
+            return None
+
+        raw_error = raw_event.get("error")
+        if not isinstance(raw_error, Mapping):
+            return None
+
+        stack = raw_error.get("stack")
+        if not isinstance(stack, str) or not stack.strip():
+            return None
+
+        return stack
+
+    def _build_source_locations(
+        self,
+        *,
+        event: RawRuntimeEvent,
+        traceback_text: str | None,
+    ) -> list[dict[str, Any]]:
+        traceback_frames = self._parse_traceback_frames(traceback_text)
+        function_locations = self._extract_function_span_locations(event)
+        function_path_keys = {
+            self._path_key(location["file_path"]) for location in function_locations
+        }
+
+        for frame in traceback_frames:
+            frame["is_application_frame"] = self._path_key(
+                frame["file_path"]
+            ) in function_path_keys or self._is_application_path(frame["file_path"])
+
+        origin_index = len(traceback_frames) - 1 if traceback_frames else None
+        is_http_event = (event.event_family or "").lower() == "http" or (
+            event.event_kind or ""
+        ).lower().startswith("http.")
+        entrypoint_index = (
+            self._select_http_entrypoint_index(traceback_frames)
+            if is_http_event
+            else None
+        )
+        relevant_frame_indices = {
+            frame["frame_index"]
+            for frame in traceback_frames
+            if frame["is_application_frame"]
+        }
+        if origin_index is not None:
+            relevant_frame_indices.add(origin_index)
+
+        source_locations: list[dict[str, Any]] = []
+        entrypoint_key: tuple[str, str | None] | None = None
+
+        for frame in traceback_frames:
+            frame_index = frame["frame_index"]
+            if frame_index not in relevant_frame_indices:
+                continue
+
+            is_http_entrypoint = frame_index == entrypoint_index
+            if is_http_entrypoint:
+                entrypoint_key = (
+                    self._path_key(frame["file_path"]),
+                    frame["function_name"],
+                )
+
+            source_locations.append(
+                {
+                    "event_id": event.event_id,
+                    "file_path": frame["file_path"],
+                    "line_number": frame["line_number"],
+                    "function_name": frame["function_name"],
+                    "exception_type": event.error_type,
+                    "exception_message": event.error_message,
+                    "evidence_source": "python_traceback",
+                    "line_semantics": "executed_line",
+                    "frame_index": frame_index,
+                    "operation_id": None,
+                    "parent_operation_id": None,
+                    "is_application_frame": frame["is_application_frame"],
+                    "is_http_entrypoint": is_http_entrypoint,
+                    "is_exception_origin": frame_index == origin_index,
+                }
+            )
+
+        for location in function_locations:
+            location_key = (
+                self._path_key(location["file_path"]),
+                location["function_name"],
+            )
+            source_locations.append(
+                {
+                    **location,
+                    "event_id": event.event_id,
+                    "exception_type": event.error_type,
+                    "exception_message": event.error_message,
+                    "evidence_source": "otel_function_span",
+                    "line_semantics": "function_definition",
+                    "frame_index": None,
+                    "is_application_frame": True,
+                    "is_http_entrypoint": location_key == entrypoint_key,
+                    "is_exception_origin": False,
+                }
+            )
+
+        return source_locations
+
+    def _parse_traceback_frames(
+        self,
+        traceback_text: str | None,
+    ) -> list[dict[str, Any]]:
+        if traceback_text is None:
+            return []
+
+        frames: list[dict[str, Any]] = []
+        for line in traceback_text.splitlines():
+            match = _TRACEBACK_FRAME_PATTERN.match(line)
+            if match is None:
+                continue
+
+            function_name = match.group("function_name")
+            frames.append(
+                {
+                    "file_path": match.group("file_path"),
+                    "line_number": int(match.group("line_number")),
+                    "function_name": (function_name.strip() if function_name else None),
+                    "frame_index": len(frames),
+                }
+            )
+
+        return frames
+
+    def _extract_function_span_locations(
+        self,
+        event: RawRuntimeEvent,
+    ) -> list[dict[str, Any]]:
+        raw_event = event.raw_event
+        if not isinstance(raw_event, Mapping):
+            return []
+
+        otel = raw_event.get("otel")
+        if not isinstance(otel, Mapping):
+            return []
+
+        spans = otel.get("spans")
+        if not isinstance(spans, Sequence) or isinstance(spans, (str, bytes)):
+            return []
+
+        locations: list[dict[str, Any]] = []
+        seen_locations: set[tuple[str, int, str]] = set()
+
+        for span in spans:
+            if not isinstance(span, Mapping):
+                continue
+
+            attributes = span.get("attributes")
+            if not isinstance(attributes, Mapping):
+                continue
+            if (
+                attributes.get("threadline.span.kind") != "user.function"
+                and attributes.get("threadline.auto_trace") is not True
+            ):
+                continue
+
+            file_path = attributes.get("code.filepath")
+            function_name = attributes.get("code.function")
+            line_number = self._positive_int(attributes.get("code.lineno"))
+            if (
+                not isinstance(file_path, str)
+                or not file_path.strip()
+                or not isinstance(function_name, str)
+                or not function_name.strip()
+                or line_number is None
+            ):
+                continue
+
+            location_key = (
+                self._path_key(file_path),
+                line_number,
+                function_name,
+            )
+            if location_key in seen_locations:
+                continue
+            seen_locations.add(location_key)
+
+            operation_id = span.get("operation_id")
+            parent_operation_id = span.get("parent_operation_id")
+            locations.append(
+                {
+                    "file_path": file_path,
+                    "line_number": line_number,
+                    "function_name": function_name,
+                    "operation_id": (
+                        operation_id if isinstance(operation_id, str) else None
+                    ),
+                    "parent_operation_id": (
+                        parent_operation_id
+                        if isinstance(parent_operation_id, str)
+                        else None
+                    ),
+                }
+            )
+
+        return locations
+
+    @staticmethod
+    def _select_http_entrypoint_index(
+        traceback_frames: list[dict[str, Any]],
+    ) -> int | None:
+        application_indices = [
+            frame["frame_index"]
+            for frame in traceback_frames
+            if frame["is_application_frame"]
+        ]
+        if not application_indices:
+            return None
+
+        application_groups: list[list[int]] = []
+        for frame_index in application_indices:
+            if not application_groups or frame_index != application_groups[-1][-1] + 1:
+                application_groups.append([frame_index])
+            else:
+                application_groups[-1].append(frame_index)
+
+        nearest_application_group = application_groups[-1]
+        return nearest_application_group[0]
+
+    @staticmethod
+    def _positive_int(value: Any) -> int | None:
+        if isinstance(value, bool):
+            return None
+        if isinstance(value, int):
+            return value if value > 0 else None
+        if not isinstance(value, str) or not value.strip().isdigit():
+            return None
+        parsed = int(value.strip())
+        return parsed if parsed > 0 else None
+
+    @staticmethod
+    def _path_key(file_path: str) -> str:
+        return posixpath.normpath(file_path.replace("\\", "/")).casefold()
+
+    @classmethod
+    def _is_application_path(cls, file_path: str) -> bool:
+        if not file_path or file_path.startswith("<"):
+            return False
+
+        normalized_path = cls._path_key(file_path)
+        path_parts = set(normalized_path.split("/"))
+        if path_parts & _NON_APPLICATION_PATH_PARTS:
+            return False
+        if _PYTHON_STDLIB_PATH_PATTERN.search(normalized_path):
+            return False
+
+        return True
 
     def _group_by_operation_id(
         self, events: list[RawRuntimeEvent]

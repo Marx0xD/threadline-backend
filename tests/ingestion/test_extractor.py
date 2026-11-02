@@ -128,6 +128,28 @@ def test_raw_event_is_json_safe() -> None:
     assert isinstance(extracted.raw_event["timestamp"], str)
 
 
+def test_error_stack_survives_extraction_in_raw_event() -> None:
+    traceback_text = """Traceback (most recent call last):
+  File "/srv/orders/app/api/orders.py", line 48, in create_order
+    raise RuntimeError("order failed")
+RuntimeError: order failed
+"""
+
+    extracted = extract_one(
+        make_event(
+            event_kind="http.request.failed",
+            status="failed",
+            error=EventErrorInfo(
+                type="RuntimeError",
+                message="order failed",
+                stack=traceback_text,
+            ),
+        )
+    )
+
+    assert extracted.raw_event["error"]["stack"] == traceback_text
+
+
 def test_classified_event_is_json_safe() -> None:
     extracted = extract_one(make_event())
 
@@ -223,7 +245,16 @@ def test_indexed_fields_include_otel_summary_when_spans_exist() -> None:
                 trace_id="trace-1",
                 spans=[
                     request_span,
-                    OtelSpanEventFields(name="db SELECT", span_id="span-2"),
+                    OtelSpanEventFields(
+                        name="orders.calculate_total",
+                        span_id="span-2",
+                        attributes={
+                            "threadline.span.kind": "user.function",
+                            "code.filepath": "/srv/orders/app/services/orders.py",
+                            "code.function": "calculate_total",
+                            "code.lineno": 12,
+                        },
+                    ),
                 ],
                 request_span=request_span,
             )
@@ -234,6 +265,12 @@ def test_indexed_fields_include_otel_summary_when_spans_exist() -> None:
         "span_count": 2,
         "request_span_name": "GET /orders/{order_id}",
         "request_span_kind": "SERVER",
+    }
+    assert extracted.raw_event["otel"]["spans"][1]["attributes"] == {
+        "threadline.span.kind": "user.function",
+        "code.filepath": "/srv/orders/app/services/orders.py",
+        "code.function": "calculate_total",
+        "code.lineno": 12,
     }
 
 
