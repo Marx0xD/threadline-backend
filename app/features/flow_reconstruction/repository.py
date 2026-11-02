@@ -1,7 +1,8 @@
 import uuid
 from typing import Any
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -73,18 +74,17 @@ class ReconstructedFlowCaseRepository:
         project_id: uuid.UUID,
         flow_id: str,
     ) -> ReconstructedFlowCase | None:
-        if flow_id:
-            query = (
-                select(ReconstructedFlowCase)
-                .options(selectinload(ReconstructedFlowCase.project))
-                .where(ReconstructedFlowCase.flow_id == flow_id)
-                .where(ReconstructedFlowCase.project_id == project_id)
-            )
-            result = await self.db.execute(query)
-            case_files = result.scalars().first()
-            if not result:
-                None
-            return case_files
+        if not flow_id:
+            return None
+
+        query = (
+            select(ReconstructedFlowCase)
+            .options(selectinload(ReconstructedFlowCase.project))
+            .where(ReconstructedFlowCase.flow_id == flow_id)
+            .where(ReconstructedFlowCase.project_id == project_id)
+        )
+        result = await self.db.execute(query)
+        return result.scalars().first()
 
     async def list_cases_by_project_id(
         self,
@@ -182,28 +182,51 @@ class ReconstructedFlowCaseRepository:
             raise ValueError(
                 f"Invalid ReconstructedFlowCase fields: {sorted(invalid_fields)}"
             )
+        required_evidence_fields = {"evidence_event_count", "evidence_hash"}
+        missing_evidence_fields = required_evidence_fields - set(values)
+        if missing_evidence_fields:
+            raise ValueError(
+                "Missing ReconstructedFlowCase evidence fields: "
+                f"{sorted(missing_evidence_fields)}"
+            )
 
-        query = (
-            select(ReconstructedFlowCase)
-            .where(ReconstructedFlowCase.project_id == project_id)
-            .where(ReconstructedFlowCase.flow_id == flow_id)
+        insert_statement = insert(ReconstructedFlowCase).values(
+            project_id=project_id,
+            flow_id=flow_id,
+            **values,
         )
+        excluded = insert_statement.excluded
+        update_values = {}
+        for field_name in values:
+            column_name = "metadata" if field_name == "case_metadata" else field_name
+            update_values[column_name] = getattr(excluded, column_name)
+        update_values["updated_at"] = func.now()
 
-        result = await self.db.execute(query)
+        statement = (
+            insert_statement.on_conflict_do_update(
+                constraint="uq_reconstructed_flow_case_project_flow",
+                set_=update_values,
+                where=(
+                    excluded.evidence_event_count
+                    >= ReconstructedFlowCase.evidence_event_count
+                ),
+            )
+            .returning(ReconstructedFlowCase)
+            .execution_options(populate_existing=True)
+        )
+        result = await self.db.execute(statement)
         row = result.scalar_one_or_none()
 
         if row is None:
-            row = ReconstructedFlowCase(
+            row = await self.get_case_by_project_and_flow(
                 project_id=project_id,
                 flow_id=flow_id,
             )
-        self.db.add(row)
+            if row is None:
+                raise RuntimeError(
+                    "Reconstructed flow upsert did not return the current case"
+                )
 
-        for field_name, field_value in values.items():
-            setattr(row, field_name, field_value)
-
-        await self.db.flush()
-        await self.db.refresh(row)
         await self.db.refresh(row, attribute_names=["project"])
 
         return row
