@@ -17,8 +17,11 @@ def _runtime_event(
     parent_operation_id: str | None = None,
     event_timestamp: datetime = BASE_TIMESTAMP,
     event_kind: str = "operation.event",
+    event_family: str = "operation",
+    event_phase: str = "completed",
     status: str = "ok",
     has_error: bool = False,
+    is_terminal: bool = False,
 ) -> RawRuntimeEvent:
     return RawRuntimeEvent(
         sdk_name="threadline-python",
@@ -26,15 +29,15 @@ def _runtime_event(
         event_id=event_id,
         event_kind=event_kind,
         status=status,
-        event_family="operation",
-        event_phase="completed",
+        event_family=event_family,
+        event_phase=event_phase,
         service_name="orders",
         environment="test",
         operation_id=operation_id,
         parent_operation_id=parent_operation_id,
         event_timestamp=event_timestamp,
         has_error=has_error,
-        is_terminal=False,
+        is_terminal=is_terminal,
         raw_event={},
         indexed_fields={},
         metadata_json={},
@@ -250,6 +253,115 @@ def test_build_operations_marks_operation_errors() -> None:
     assert operations[0]["status"] == "failed"
     assert operations[0]["has_error"] is True
     assert operations[0]["error_count"] == 1
+
+
+@pytest.mark.parametrize(
+    ("terminal_event_kind", "terminal_phase", "expected_state"),
+    [
+        pytest.param(
+            "http.request.failed",
+            "failed",
+            "failed",
+            id="failed-request-then-completed-db-summary",
+        ),
+        pytest.param(
+            "http.request.completed",
+            "completed",
+            "completed",
+            id="completed-request-then-completed-db-summary",
+        ),
+        pytest.param(
+            None,
+            None,
+            "incomplete",
+            id="started-request-without-terminal-http-event",
+        ),
+    ],
+)
+def test_http_flow_and_operation_state_follow_http_request_outcome(
+    terminal_event_kind: str | None,
+    terminal_phase: str | None,
+    expected_state: str,
+) -> None:
+    events = [
+        _runtime_event(
+            event_id="http-started",
+            operation_id="request-operation",
+            event_kind="http.request.started",
+            event_family="http",
+            event_phase="started",
+            status="started",
+        )
+    ]
+    if terminal_event_kind is not None and terminal_phase is not None:
+        events.append(
+            _runtime_event(
+                event_id=f"http-{terminal_phase}",
+                operation_id="request-operation",
+                event_timestamp=BASE_TIMESTAMP + timedelta(milliseconds=1),
+                event_kind=terminal_event_kind,
+                event_family="http",
+                event_phase=terminal_phase,
+                status=terminal_phase,
+                has_error=terminal_phase == "failed",
+                is_terminal=True,
+            )
+        )
+    events.append(
+        _runtime_event(
+            event_id="db-summary",
+            operation_id="request-operation",
+            event_timestamp=BASE_TIMESTAMP + timedelta(milliseconds=2),
+            event_kind="db.summary.completed",
+            event_family="database",
+            event_phase="completed",
+            status="completed",
+            is_terminal=True,
+        )
+    )
+
+    case_values = FlowCaseBuilder().build_case_values(
+        project_id=uuid.UUID("00000000-0000-0000-0000-000000000123"),
+        flow_id="http-flow",
+        events=events,
+    )
+
+    assert case_values["terminal_state"] == expected_state
+    assert case_values["case_file"]["operations"][0]["status"] == expected_state
+
+
+def test_non_http_flow_still_uses_latest_terminal_event() -> None:
+    events = [
+        _runtime_event(
+            event_id="database-failed",
+            operation_id="database-operation",
+            event_kind="db.query.failed",
+            event_family="database",
+            event_phase="failed",
+            status="failed",
+            has_error=True,
+            is_terminal=True,
+        ),
+        _runtime_event(
+            event_id="database-summary",
+            operation_id="database-operation",
+            event_timestamp=BASE_TIMESTAMP + timedelta(milliseconds=1),
+            event_kind="db.summary.completed",
+            event_family="database",
+            event_phase="completed",
+            status="completed",
+            is_terminal=True,
+        ),
+    ]
+
+    case_values = FlowCaseBuilder().build_case_values(
+        project_id=uuid.UUID("00000000-0000-0000-0000-000000000123"),
+        flow_id="database-flow",
+        events=events,
+    )
+
+    assert case_values["terminal_state"] == "completed"
+    assert case_values["case_file"]["operations"][0]["status"] == "completed"
 
 
 def test_build_operations_returns_orphaned_child_operations_as_roots() -> None:
