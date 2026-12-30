@@ -1,11 +1,12 @@
-from datetime import datetime, timezone
-from typing import Any
 import uuid
+from datetime import datetime
+from typing import Any
 
 from sqlalchemy import (
     Boolean,
     DateTime,
     Float,
+    ForeignKey,
     Index,
     Integer,
     String,
@@ -14,35 +15,32 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
+from app.common.time import utc_now
 from app.database.base import Base
-
-
-def utc_now() -> datetime:
-    return datetime.now(timezone.utc)
 
 
 class RawRuntimeEvent(Base):
     __tablename__ = "raw_runtime_events"
-    
+
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         primary_key=True,
         default=uuid.uuid4,
     )
-    sdk_name: Mapped[str] = mapped_column(String(100),nullable=False)
-    sdk_version: Mapped[str] = mapped_column(String(50),nullable=False)
+    sdk_name: Mapped[str] = mapped_column(String(100), nullable=False)
+    sdk_version: Mapped[str] = mapped_column(String(50), nullable=False)
     received_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         default=utc_now,
         nullable=False,
     )
     event_id: Mapped[str] = mapped_column(String(255), nullable=False)
-    
+
     event_kind: Mapped[str] = mapped_column(String(255), nullable=False)
     status: Mapped[str] = mapped_column(String(50), nullable=False)
     event_family: Mapped[str] = mapped_column(String(50), nullable=False)
     event_phase: Mapped[str] = mapped_column(String(50), nullable=False)
-    
+
     service_name: Mapped[str] = mapped_column(String(150), nullable=False)
     environment: Mapped[str] = mapped_column(String(80), nullable=False)
     flow_id: Mapped[str | None] = mapped_column(String(100), nullable=True)
@@ -106,9 +104,24 @@ class RawRuntimeEvent(Base):
         default=dict,
     )
 
+    project_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("threadline_project.id"),
+        nullable=False,
+        index=True,
+    )
+    ingestion_key_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey("threadline_ingestion_key.id"),
+        nullable=True,
+        index=True,
+    )
+    source_version_key: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+
     __table_args__ = (
         UniqueConstraint("event_id", name="uq_raw_runtime_events_event_id"),
-
         Index("ix_raw_runtime_events_flow_id", "flow_id"),
         Index("ix_raw_runtime_events_correlation_id", "correlation_id"),
         Index("ix_raw_runtime_events_operation_id", "operation_id"),
@@ -119,5 +132,3 @@ class RawRuntimeEvent(Base):
         Index("ix_raw_runtime_events_route", "route"),
         Index("ix_raw_runtime_events_timestamp", "event_timestamp"),
     )
-    
-

@@ -1,18 +1,21 @@
-from fastapi import APIRouter, Body, Depends
-from sqlalchemy.ext.asyncio import AsyncSession 
+from typing import Annotated
 
-from app.database.session import get_db_session
+from fastapi import APIRouter, Body
+
+from app.common.schemas import ApiResponse
+from app.features.ingestion.dependencies.ingestion_service_dep import (
+    IngestionServiceDep,
+)
 from app.features.ingestion.schemas import EventBatchRequest, SidecarAckResponse
-from app.features.ingestion.service import IngestionService
 
 router = APIRouter(prefix="/ingest", tags=["Ingestion"])
 
 
-@router.post("/")
+@router.post("/", response_model=ApiResponse[SidecarAckResponse])
 async def ingest_data(
-    payload: EventBatchRequest = Body(...),
-    db: AsyncSession = Depends(get_db_session),
-) -> SidecarAckResponse:
-    data  = await IngestionService.ingest_batch(payload=payload, db=db)
+    payload: Annotated[EventBatchRequest, Body()],
+    service: IngestionServiceDep,
+) -> ApiResponse[SidecarAckResponse]:
+    data = await service.ingest_batch(payload=payload)
     print(f"Ingestion result: {data}")
-    return data
+    return ApiResponse(data=data)

@@ -1,7 +1,9 @@
 from .schemas import ThreadlineEvent
+
+
 class Deduplicator:
     @staticmethod
-    def deduplicate_events(events:list[ThreadlineEvent]) -> list[ThreadlineEvent]:
+    def deduplicate_events(events: list[ThreadlineEvent]) -> list[ThreadlineEvent]:
         seen_event = set()
         unique_events = []
         for event in events:

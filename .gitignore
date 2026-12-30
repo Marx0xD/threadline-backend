@@ -4,3 +4,7 @@ __pycache__/
 *.pyo
 *.pyd
 .venv/
+*.diff
+dumb.json
+local_smoke/
+.smoke-test/

@@ -107,7 +107,9 @@ def test_unknown_status_does_not_crash_and_produces_unknown_phase() -> None:
 
 def test_classify_events_returns_classified_events_with_same_length() -> None:
     events = [
-        make_event(event_id="evt-1", event_kind="http.request.started", status="started"),
+        make_event(
+            event_id="evt-1", event_kind="http.request.started", status="started"
+        ),
         make_event(event_id="evt-2", event_kind="user.checkout.step", status="seen"),
     ]
 

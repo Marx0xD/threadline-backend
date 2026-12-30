@@ -1,6 +1,7 @@
 from datetime import datetime
 from enum import Enum
 from typing import Any
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -179,11 +180,13 @@ class ThreadlineEvent(BackendModel):
     parent_flow_id: str | None = None
     operation_id: str | None = None
     parent_operation_id: str | None = None
+    source_version_key: UUID | None = None
 
 
 class EventBatchRequest(BackendModel):
     sdk_name: str = "threadline-python-sdk"
     sdk_version: str = "0.1.0"
+    project_key: str = ""
     events: list[ThreadlineEvent] = Field(default_factory=list)
 
 

@@ -1,4 +1,8 @@
 from datetime import datetime, timezone
+from uuid import uuid4
+
+import pytest
+from pydantic import ValidationError
 
 from app.features.ingestion.schemas import (
     DatabaseQuery,
@@ -10,7 +14,11 @@ from app.features.ingestion.schemas import (
     OtelTraceEventFields,
     ThreadlineEvent,
 )
-from app.features.ingestion.validators import ValidationIssue, validate_event_batch
+from app.features.ingestion.validators import (
+    ValidationIssue,
+    validate_event_batch,
+    validate_source_version_consistency,
+)
 
 
 def make_batch(events: list[ThreadlineEvent]) -> EventBatchRequest:
@@ -70,6 +78,68 @@ def test_empty_batch_fails() -> None:
 
     assert result.valid is False
     assert "empty_events" in issue_codes(result.errors)
+
+
+def test_missing_event_list_follows_existing_batch_validation_behavior() -> None:
+    batch = EventBatchRequest.model_construct(
+        sdk_name="threadline-python-sdk",
+        sdk_version="0.1.0",
+        events=None,
+    )
+
+    result = validate_event_batch(batch)
+
+    assert result.valid is False
+    assert issue_codes(result.errors) == {"missing_events"}
+
+
+def test_identical_source_version_keys_are_consistent_including_repeats() -> None:
+    source_version_key = uuid4()
+    events = [
+        make_event(event_id=f"evt-{index}", source_version_key=source_version_key)
+        for index in range(3)
+    ]
+
+    assert validate_source_version_consistency(events) == []
+    assert validate_event_batch(make_batch(events)).valid is True
+
+
+def test_different_source_version_key_reports_the_correct_event_index() -> None:
+    source_version_key = uuid4()
+    events = [
+        make_event(event_id="evt-0", source_version_key=source_version_key),
+        make_event(event_id="evt-1", source_version_key=source_version_key),
+        make_event(event_id="evt-2", source_version_key=uuid4()),
+    ]
+
+    issues = validate_source_version_consistency(events)
+
+    assert len(issues) == 1
+    assert issues[0].code == "inconsistent_source_version_key"
+    assert issues[0].event_id == "evt-2"
+    assert issues[0].event_index == 2
+    assert issues[0].field == "source_version_key"
+    assert issue_codes(validate_event_batch(make_batch(events)).errors) == {
+        "inconsistent_source_version_key"
+    }
+
+
+def test_missing_source_version_key_does_not_add_a_consistency_error() -> None:
+    events = [
+        make_event(event_id="evt-0", source_version_key=uuid4()),
+        make_event(event_id="evt-1", source_version_key=None),
+    ]
+
+    result = validate_event_batch(make_batch(events))
+
+    assert "inconsistent_source_version_key" not in issue_codes(result.errors)
+
+
+def test_malformed_source_version_key_is_rejected_by_schema() -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        make_event(source_version_key="not-a-uuid")
+
+    assert exc_info.value.errors()[0]["loc"] == ("source_version_key",)
 
 
 def test_event_missing_identity_fails() -> None:
