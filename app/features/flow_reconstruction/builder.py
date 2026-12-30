@@ -249,6 +249,27 @@ class FlowCaseBuilder:
             "http.request.complete",
         }
 
+    def _is_http_request_event(
+        self,
+        event: RawRuntimeEvent,
+    ) -> bool:
+        event_kind = (event.event_kind or "").lower()
+
+        return (
+            event_kind.startswith("http.request.")
+            or self._is_request_start_event(event)
+            or self._is_request_completion_event(event)
+        )
+
+    def _derive_operation_status(
+        self,
+        events: list[RawRuntimeEvent],
+    ) -> str:
+        if any(self._is_http_request_event(event) for event in events):
+            return self._derive_terminal_state(events)
+
+        return events[-1].status
+
     def _build_timeline(
         self,
         events: list[RawRuntimeEvent],
@@ -307,7 +328,7 @@ class FlowCaseBuilder:
                 "event_count": len(operation_events),
                 "started_at": first_event.event_timestamp.isoformat(),
                 "completed_at": last_event.event_timestamp,
-                "status": last_event.status,
+                "status": self._derive_operation_status(operation_events),
                 "has_error": error_count > 0,
                 "error_count": error_count,
                 "children": [],
@@ -768,8 +789,13 @@ class FlowCaseBuilder:
 
         ordered_events = self._order_events(events)
 
+        http_request_events = [
+            event for event in ordered_events if self._is_http_request_event(event)
+        ]
+        terminal_candidates = http_request_events or ordered_events
+
         terminal_events = [
-            event for event in ordered_events if event.is_terminal is True
+            event for event in terminal_candidates if event.is_terminal is True
         ]
 
         if not terminal_events:

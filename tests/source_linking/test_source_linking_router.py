@@ -18,6 +18,8 @@ from app.features.threadline_project.dependencies.project_service_dep import (
 from app.main import app
 
 PROJECT_ID = uuid.UUID("00000000-0000-0000-0000-000000000501")
+OWNER_ID = uuid.UUID("00000000-0000-0000-0000-000000000509")
+PUBLIC_PROJECT_ID = "project-source-linking"
 CASE_ID = uuid.UUID("00000000-0000-0000-0000-000000000502")
 SOURCE_LINK_ID = uuid.UUID("00000000-0000-0000-0000-000000000503")
 SOURCE_VERSION_KEY = uuid.UUID("00000000-0000-0000-0000-000000000504")
@@ -97,22 +99,34 @@ def make_source_link(*, nullable: bool = False) -> SimpleNamespace:
     )
 
 
-def get_with_service(service: SimpleNamespace, *, path: str | None = None):
+def get_with_service(
+    service: SimpleNamespace,
+    *,
+    path: str | None = None,
+    resolved_project_id: uuid.UUID | None = PROJECT_ID,
+):
     app.dependency_overrides[get_source_link_query_service] = lambda: service
     app.dependency_overrides[get_current_threadline_user] = lambda: SimpleNamespace(
-        id=uuid.uuid4()
+        id=OWNER_ID
     )
-    app.dependency_overrides[get_threadline_project_service] = lambda: SimpleNamespace(
-        get_project_by_internal_id=AsyncMock(
-            return_value=SimpleNamespace(id=PROJECT_ID)
+    project_service = SimpleNamespace(
+        get_project_by_id=AsyncMock(
+            return_value=(
+                SimpleNamespace(id=resolved_project_id)
+                if resolved_project_id is not None
+                else None
+            )
         )
     )
+    app.dependency_overrides[get_threadline_project_service] = lambda: project_service
     try:
-        return TestClient(app).get(
-            path or f"/api/v1/source-linking/projects/{PROJECT_ID}/flows/{FLOW_ID}"
+        response = TestClient(app).get(
+            path
+            or f"/api/v1/source-linking/projects/{PUBLIC_PROJECT_ID}/flows/{FLOW_ID}"
         )
     finally:
         app.dependency_overrides.clear()
+    return response, project_service
 
 
 def test_get_source_link_returns_persisted_link_with_nested_source_details() -> None:
@@ -121,7 +135,7 @@ def test_get_source_link_returns_persisted_link_with_nested_source_details() -> 
         get_by_project_and_flow_id=AsyncMock(return_value=source_link)
     )
 
-    response = get_with_service(service)
+    response, project_service = get_with_service(service)
 
     assert response.status_code == 200
     assert response.json() == {
@@ -194,6 +208,10 @@ def test_get_source_link_returns_persisted_link_with_nested_source_details() -> 
         project_id=PROJECT_ID,
         flow_id=FLOW_ID,
     )
+    project_service.get_project_by_id.assert_awaited_once_with(
+        PUBLIC_PROJECT_ID,
+        owner_id=OWNER_ID,
+    )
 
 
 def test_get_source_link_serializes_nullable_relationships() -> None:
@@ -203,7 +221,7 @@ def test_get_source_link_serializes_nullable_relationships() -> None:
         )
     )
 
-    response = get_with_service(service)
+    response, _ = get_with_service(service)
 
     assert response.status_code == 200
     data = response.json()["data"]
@@ -223,7 +241,7 @@ def test_get_source_link_serializes_nullable_relationships() -> None:
 def test_get_source_link_returns_404_when_link_does_not_exist() -> None:
     service = SimpleNamespace(get_by_project_and_flow_id=AsyncMock(return_value=None))
 
-    response = get_with_service(service)
+    response, _ = get_with_service(service)
 
     assert response.status_code == 404
     assert response.json() == {
@@ -238,30 +256,52 @@ def test_get_source_link_returns_500_for_repository_failure() -> None:
         )
     )
 
-    response = get_with_service(service)
+    response, _ = get_with_service(service)
 
     assert response.status_code == 500
     assert response.json() == {"detail": "Failed to retrieve source link"}
 
 
-def test_get_source_link_rejects_invalid_project_uuid() -> None:
+def test_get_source_link_returns_404_for_nonexistent_public_project() -> None:
     service = SimpleNamespace(get_by_project_and_flow_id=AsyncMock())
 
-    response = get_with_service(
+    response, project_service = get_with_service(
         service,
-        path=f"/api/v1/source-linking/projects/not-a-uuid/flows/{FLOW_ID}",
+        path=f"/api/v1/source-linking/projects/missing-project/flows/{FLOW_ID}",
+        resolved_project_id=None,
     )
 
-    assert response.status_code == 422
+    assert response.status_code == 404
+    project_service.get_project_by_id.assert_awaited_once_with(
+        "missing-project",
+        owner_id=OWNER_ID,
+    )
+    service.get_by_project_and_flow_id.assert_not_awaited()
+
+
+def test_get_source_link_hides_foreign_owned_public_project_as_404() -> None:
+    service = SimpleNamespace(get_by_project_and_flow_id=AsyncMock())
+
+    response, project_service = get_with_service(
+        service,
+        path=f"/api/v1/source-linking/projects/foreign-project/flows/{FLOW_ID}",
+        resolved_project_id=None,
+    )
+
+    assert response.status_code == 404
+    project_service.get_project_by_id.assert_awaited_once_with(
+        "foreign-project",
+        owner_id=OWNER_ID,
+    )
     service.get_by_project_and_flow_id.assert_not_awaited()
 
 
 def test_get_source_link_empty_flow_path_is_not_routed() -> None:
     service = SimpleNamespace(get_by_project_and_flow_id=AsyncMock())
 
-    response = get_with_service(
+    response, _ = get_with_service(
         service,
-        path=f"/api/v1/source-linking/projects/{PROJECT_ID}/flows/",
+        path=f"/api/v1/source-linking/projects/{PUBLIC_PROJECT_ID}/flows/",
     )
 
     assert response.status_code == 404

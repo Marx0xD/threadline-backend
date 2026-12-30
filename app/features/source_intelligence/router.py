@@ -3,6 +3,9 @@ from typing import Annotated
 from fastapi import APIRouter, HTTPException, Path, status
 
 from app.common.schemas import ApiResponse
+from app.features.flow_reconstruction.dependencies.flow_project_id_dep import (
+    FlowProjectIdDep,
+)
 from app.features.source_intelligence.dependency.source_intellgence_dep import (
     SourceIntelligenceServiceDep,
 )
@@ -19,9 +22,6 @@ from app.features.source_intelligence.service import (
     SourceSnapshotServiceError,
     SourceVersionConflictError,
 )
-from app.features.threadline_project.dependencies.project_ownership_dep import (
-    OwnedInternalProjectIdDep,
-)
 from app.features.threadline_project.dependencies.ingestion_key_auth import (
     HTTPIngestionKeyDep,
 )
@@ -35,7 +35,7 @@ router = APIRouter(prefix="/source-intelligence", tags=["Source Intelligence"])
     status_code=status.HTTP_200_OK,
 )
 async def get_source_intelligence_snapshot(
-    project_id: OwnedInternalProjectIdDep,
+    project_id: FlowProjectIdDep,
     snapshot_hash: Annotated[str, Path(pattern=r"^[0-9a-fA-F]{64}$")],
     service: SourceIntelligenceServiceDep,
 ) -> ApiResponse[SourceSnapshotResponse]:

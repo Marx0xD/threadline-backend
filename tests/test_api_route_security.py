@@ -74,12 +74,12 @@ ROUTE_POLICY = {
     (
         "GET",
         "/api/v1/source-intelligence/projects/{project_id}/snapshots/{snapshot_hash}",
-    ): OWNER_INTERNAL_ID,
+    ): OWNER_PUBLIC_ID,
     ("POST", "/api/v1/source-intelligence/snapshots"): HEADER_INGESTION_KEY,
     (
         "GET",
         "/api/v1/source-linking/projects/{project_id}/flows/{flow_id}",
-    ): OWNER_INTERNAL_ID,
+    ): OWNER_PUBLIC_ID,
     ("POST", "/api/v1/threadline-projects/"): AUTHENTICATED,
     ("GET", "/api/v1/threadline-projects/"): AUTHENTICATED,
     ("GET", "/api/v1/threadline-projects/{project_id}"): OWNER_PUBLIC_ID,
@@ -550,15 +550,15 @@ def test_runtime_ingestion_uses_its_project_key_without_requiring_a_jwt() -> Non
         ),
         (
             "GET",
-            f"/api/v1/source-intelligence/projects/{uuid4()}/snapshots/{'a' * 64}",
+            f"/api/v1/source-intelligence/projects/project-b/snapshots/{'a' * 64}",
             None,
-            "internal",
+            "public",
         ),
         (
             "GET",
-            f"/api/v1/source-linking/projects/{uuid4()}/flows/flow",
+            "/api/v1/source-linking/projects/project-b/flows/flow",
             None,
-            "internal",
+            "public",
         ),
         (
             "POST",
